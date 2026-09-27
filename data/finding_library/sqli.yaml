@@ -1,0 +1,20 @@
+# Vetted write-up. The model ADAPTS this to the finding; it does not invent remediation from scratch.
+id: LIB-SQLI-001
+title: SQL Injection
+cwe: ["CWE-89"]
+match_titles: ["sql injection", "sqli"]
+default_cvss_vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+description: >-
+  User-controlled input is concatenated into a SQL statement without parameterisation, allowing an attacker
+  to alter the query logic executed by the database.
+business_impact: >-
+  An attacker may read, modify or delete application data, including customer and payment records, and in some
+  configurations execute commands on the database host.
+remediation: >-
+  Use parameterised queries or prepared statements for all database access, apply input validation as defence in
+  depth, and run the application with a least-privilege database account.
+remediation_code_lang: python
+remediation_code: |-
+  cur.execute("SELECT * FROM items WHERE name = %s", (q,))
+references:
+  - {label: "OWASP SQL Injection Prevention Cheat Sheet", url: "https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"}

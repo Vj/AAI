@@ -1,0 +1,29 @@
+# Jurisdiction-tagged deadlines, loaded by code; never hard-code these numbers.
+# status: needs_legal_verification means a person must confirm the current text before this is used
+# in a client deliverable. Update `verified_on` and `verified_by` when done.
+version: "2026-09-01"
+rules:
+  - id: cert_in_incident_reporting
+    jurisdiction: IN
+    source: "CERT-In Directions, 28 April 2022 (Section 70B(6), IT Act)"
+    deadline_hours: 6
+    applies_to: "Reportable cyber incidents"
+    status: needs_legal_verification
+    verified_on: null
+    verified_by: null
+  - id: gdpr_supervisory_authority
+    jurisdiction: EU
+    source: "GDPR Art. 33"
+    deadline_hours: 72
+    applies_to: "Personal data breaches"
+    status: needs_legal_verification
+    verified_on: null
+    verified_by: null
+  - id: dpdp_breach_intimation
+    jurisdiction: IN
+    source: "DPDP Act 2023 and Rules: confirm current text"
+    deadline_hours: null        # fill in after legal check; do not guess
+    applies_to: "Personal data breaches"
+    status: needs_legal_verification
+    verified_on: null
+    verified_by: null

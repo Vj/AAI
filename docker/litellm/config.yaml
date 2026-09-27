@@ -1,0 +1,20 @@
+# LiteLLM proxy: the app only ever asks for tier names ("fast", "reason").
+# To change models, edit ONLY this file. To move a tier to another server later,
+# change api_base here. No application code changes.
+model_list:
+  - model_name: fast
+    litellm_params:
+      model: ollama_chat/qwen2.5:7b          # swap for a newer 7-8B instruct model when you like
+      api_base: http://host.docker.internal:11434
+  - model_name: reason
+    litellm_params:
+      model: ollama_chat/qwen2.5:14b         # 14B-class at 4-bit fits 16 GB VRAM
+      api_base: http://host.docker.internal:11434
+
+litellm_settings:
+  drop_params: true
+  telemetry: false
+  num_retries: 1
+  request_timeout: 300
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY

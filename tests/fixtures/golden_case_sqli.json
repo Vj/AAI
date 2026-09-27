@@ -1,0 +1,6 @@
+{ "name": "sqli-search",
+  "raw": {"source_tool": "burp", "title": "SQL injection", "cwe": ["CWE-89"], "owasp": "A03:2021 Injection",
+          "assets": [{"identifier": "https://api.acme.example/v2/search", "asset_type": "api", "detail": "param: q"}],
+          "description_raw": "q parameter vulnerable to time-based SQLi",
+          "evidence": [{"caption": "time delay", "request": "GET /v2/search?q=1' AND SLEEP(5)--", "response": "5012ms"}]},
+  "expect": {"cwe": ["CWE-89"], "severity_in": ["Critical", "High"], "must_mention": ["parameter"]} }

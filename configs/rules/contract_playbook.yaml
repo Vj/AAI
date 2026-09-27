@@ -1,0 +1,15 @@
+# SAMPLE playbook. Replace with your firm's real positions. Looked up by clause_type, not by similarity.
+version: "0.1-sample"
+clauses:
+  payment_terms:
+    check: {type: max_number, field: days, limit: 30}
+    severity_if_breached: medium
+    fallback: "Payment due within 30 days of a valid invoice."
+  breach_notification:
+    check: {type: max_number_from_rule, rule_id: cert_in_incident_reporting, field: hours}
+    severity_if_breached: critical
+    fallback: "Supplier will notify Customer of a security incident without undue delay and within the period required by applicable law."
+  limitation_of_liability:
+    check: {type: required_present}
+    severity_if_breached: high
+    fallback: "Each party's aggregate liability is capped at the fees paid in the preceding 12 months, excluding data-breach and IP indemnities."

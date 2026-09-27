@@ -1,0 +1,4 @@
+{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"apk-scan","rules":[
+ {"id":"APK001","shortDescription":{"text":"Hardcoded API key"},"properties":{"tags":["CWE-798"]}}]}},
+ "results":[{"ruleId":"APK001","level":"error","message":{"text":"Key found in strings.xml"},
+  "locations":[{"physicalLocation":{"artifactLocation":{"uri":"res/values/strings.xml"},"region":{"startLine":12}}}]}]}]}

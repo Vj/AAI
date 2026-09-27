@@ -1,0 +1,12 @@
+# Tier -> LiteLLM model_name + generation settings (read by aai.core.llm).
+tiers:
+  fast:
+    model: fast
+    temperature: 0.0
+    max_tokens: 1500
+    purpose: routing, extraction, dedupe helpers
+  reason:
+    model: reason
+    temperature: 0.1
+    max_tokens: 3000
+    purpose: finding write-ups, CVSS vector proposal, executive summary

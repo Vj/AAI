@@ -1,0 +1,14 @@
+id: LIB-XSS-001
+title: Cross-Site Scripting (XSS)
+cwe: ["CWE-79"]
+keywords: ["cross-site scripting", "xss"]
+owasp: "A03:2021 Injection"
+description: >-
+  The application includes untrusted input in a page without context-appropriate output encoding,
+  allowing script execution in a victim's browser.
+business_impact: >-
+  An attacker can steal session data, perform actions as the victim, or deface content shown to users.
+remediation: >-
+  Apply contextual output encoding on all untrusted data, use a strict Content-Security-Policy, and
+  set HttpOnly and SameSite attributes on session cookies.
+default_cvss_vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N"

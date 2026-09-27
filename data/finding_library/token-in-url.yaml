@@ -1,0 +1,14 @@
+id: LIB-SESSION-URL-001
+title: Session Token Exposed in URL
+cwe: ["CWE-598"]
+keywords: ["token in url", "session token exposed", "sensitive information in url"]
+owasp: "A02:2021 Cryptographic Failures"
+description: >-
+  Session identifiers are transmitted in the URL query string rather than in a protected cookie or
+  authorization header.
+business_impact: >-
+  Tokens leak through server logs, proxy logs, Referer headers and browser history, enabling session hijack.
+remediation: >-
+  Carry session identifiers only in HttpOnly, Secure, SameSite cookies or the Authorization header, and
+  never in URLs. Invalidate tokens that were previously exposed.
+default_cvss_vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:N/A:N"

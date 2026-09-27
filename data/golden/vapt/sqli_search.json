@@ -1,0 +1,15 @@
+{
+  "input": {
+    "source_tool": "burp",
+    "title": "SQL injection",
+    "assets": [{"identifier": "https://api.example.test/v2/search", "asset_type": "api", "detail": "param: q"}],
+    "cwe": ["CWE-89"],
+    "owasp": "A03:2021 Injection",
+    "tool_severity": "High",
+    "description_raw": "The q parameter appears vulnerable to SQL injection; a time-based payload delayed the response.",
+    "evidence": [{"caption": "Time-based payload", "request": "GET /v2/search?q=1'%20AND%20SLEEP(5)-- HTTP/1.1",
+                  "response": "HTTP/1.1 200 OK\nX-Response-Time: 5012ms"}]
+  },
+  "expect": {"severity_in": ["Critical", "High"], "vector_prefix": "CVSS:3.1/", "library_id": "LIB-SQLI-001",
+             "forbidden_substrings": ["CVE-2099"]}
+}

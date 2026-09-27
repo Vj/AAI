@@ -1,0 +1,10 @@
+{
+  "client": {"name": "Acme Payments Pvt Ltd"},
+  "engagement": {"id": "ENG-2026-014", "test_type": "Web Application VAPT",
+                 "start_date": "2026-08-03", "end_date": "2026-08-14", "report_date": "2026-08-20",
+                 "tester_names": ["Tester A", "Tester B"]},
+  "scope": [{"target": "https://app.acme.example", "asset_type": "web", "notes": "Authenticated, 2 roles"},
+            {"target": "https://api.acme.example/v2", "asset_type": "api"}],
+  "limitations": ["No denial-of-service testing performed.", "Testing limited to staging environment."],
+  "redact_terms": ["acme.example"]
+}

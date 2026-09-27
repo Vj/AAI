@@ -1,0 +1,8 @@
+# Control crosswalk: one evidence item -> many frameworks. Populate from your own reviewed mappings.
+# Schema (add entries under `controls`):
+#   - id: internal control id
+#     title: ...
+#     mappings: {iso27001_2022: ["A.x.y"], soc2: ["CCx.y"], dpdp: ["..."], cert_in: ["..."]}
+#     verified_on: YYYY-MM-DD
+version: "0.0-empty"
+controls: []

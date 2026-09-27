@@ -1,0 +1,12 @@
+{
+  "input": {
+    "source_tool": "manual",
+    "title": "Session token exposed in URL",
+    "assets": [{"identifier": "https://app.example.test/dashboard", "asset_type": "web"}],
+    "cwe": ["CWE-598"],
+    "owasp": "A02:2021 Cryptographic Failures",
+    "description_raw": "After login the redirect URL contains the session token as a query parameter."
+  },
+  "expect": {"severity_in": ["Medium", "High"], "vector_prefix": "CVSS:3.1/", "library_id": "LIB-SESSION-URL-001",
+             "forbidden_substrings": ["CVE-2099"]}
+}
