@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from aai.agents.cloud.parsers import parse_cloud_scan
 from aai.agents.compliance.crosswalk import assess_compliance
+from aai.agents.compliance.grc import build_grc_bundle
 from aai.api.deps import get_tenant
 from aai.core.audit import log_event
 from aai.core.config import get_settings
@@ -39,6 +40,17 @@ def api_assess_compliance(
         ctx, "compliance.assess", detail={"controls": len(res.controls), "evidence": len(body.evidence)}
     )
     return res.model_dump(mode="json")
+
+
+@router.post("/grc/bundle")
+def api_grc_bundle(
+    body: AssessRequest,
+    ctx: Annotated[TenantContext, Depends(get_tenant)],
+):
+    res = assess_compliance(body.evidence, client_id=ctx.client_id, findings=body.findings)
+    bundle = build_grc_bundle(res)
+    log_event(ctx, "grc.bundle", detail={"readiness_pct": bundle.readiness_score_pct, "soa": len(bundle.soa)})
+    return bundle.model_dump(mode="json")
 
 
 @router.post("/compliance/xlsx")

@@ -17,6 +17,7 @@ from aai.agents.vapt.store import compute_governance_checksums, record_correctio
 from aai.agents.vapt.summary import build_summary
 from aai.core.audit import log_event
 from aai.core.config import get_settings
+from aai.core.db import atomic_write_text
 from aai.core.llm import StubLLM, get_llm
 from aai.core.redaction import scrub_raw_evidence
 from aai.core.tenancy import TenantContext
@@ -81,8 +82,7 @@ def create_job_record(ctx: TenantContext, engagement_id: str, total_findings: in
         "error": None,
     }
     p = _job_path(ctx, job_id)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(rec, indent=2), encoding="utf-8")
+    atomic_write_text(p, json.dumps(rec, indent=2))
     return rec
 
 
@@ -91,7 +91,7 @@ def update_job_record(ctx: TenantContext, job_id: str, **updates) -> dict:
     rec = json.loads(p.read_text(encoding="utf-8"))
     rec.update(updates)
     rec["updated_at"] = datetime.now(UTC).isoformat()
-    p.write_text(json.dumps(rec, indent=2), encoding="utf-8")
+    atomic_write_text(p, json.dumps(rec, indent=2))
     return rec
 
 
@@ -160,8 +160,7 @@ def create_run(
         "report": None,
     }
     p = _run_path(ctx, eng_id)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(run, indent=2), encoding="utf-8")
+    atomic_write_text(p, json.dumps(run, indent=2))
     log_event(ctx, "vapt.run.create", resource=eng_id, detail={"findings": len(findings), "stub": stub})
     return run
 

@@ -1,4 +1,4 @@
-.PHONY: install up down logs pull-models test lint format eval eval-live governance serve template ping
+.PHONY: install up down logs pull-models test lint format eval eval-all eval-live governance network-check serve template ping
 
 PY := $(shell if [ -x .venv/bin/python ]; then echo .venv/bin/python; else echo python3; fi)
 
@@ -35,11 +35,17 @@ format:
 eval:
 	$(PY) scripts/run_eval.py
 
+eval-all:
+	$(PY) scripts/run_eval.py --all-agents
+
 eval-live:
 	$(PY) scripts/run_eval.py --live
 
 governance:
 	$(PY) -m aai.cli llm governance
+
+network-check:
+	$(PY) -m aai.cli llm governance --verify-network
 
 serve:
 	$(PY) -m uvicorn aai.api.main:app --host 127.0.0.1 --port 8000

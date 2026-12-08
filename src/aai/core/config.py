@@ -28,8 +28,17 @@ class Settings(BaseSettings):
     llm_timeout_s: float = 300.0
     llm_json_schema_mode: bool = True
     llm_cache_enabled: bool = True
+    llm_max_context_chars: int = 24000
 
     dev_tokens: str = Field(default="{}", description="JSON {token: client_id}. Dev only.")
+    auth_mode: Literal["auto", "dev", "oidc"] = "auto"
+    jwt_secret: str = ""
+    jwt_public_key_path: Path | None = None
+    jwt_issuer: str = ""
+    jwt_audience: str = ""
+    require_mfa_for_approval: bool = False
+    orchestrator_backend: Literal["json", "postgres"] = "json"
+    retention_days: int = 365
     audit_backend: Literal["jsonl", "postgres", "both"] = "jsonl"
     enforce_four_eyes: bool = True
     scrub_evidence_secrets: bool = True
@@ -62,6 +71,13 @@ class Settings(BaseSettings):
             return data if isinstance(data, dict) else {}
         except json.JSONDecodeError:
             return {}
+
+    def effective_jwt_verifier(self) -> tuple[str, list[str]] | None:
+        if self.jwt_public_key_path and Path(self.jwt_public_key_path).exists():
+            return Path(self.jwt_public_key_path).read_text(encoding="utf-8"), ["RS256", "RS512", "ES256"]
+        if self.jwt_secret:
+            return self.jwt_secret, ["HS256", "HS384", "HS512"]
+        return None
 
 
 @lru_cache

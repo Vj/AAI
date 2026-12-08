@@ -87,10 +87,17 @@ class TenantStore:
         self.q.upsert(COLLECTION, points=points)
         return len(points)
 
-    def search(self, ctx: TenantContext, domain: str, query: str, limit: int = 20) -> list[dict]:
+    def search(
+        self,
+        ctx: TenantContext,
+        domain: str,
+        query: str,
+        limit: int = 20,
+        include_org_shared: bool = False,
+    ) -> list[dict]:
         from qdrant_client.http import models as m
 
-        flt = qdrant_tenant_filter(ctx, domain)  # raises if client_id / domain missing
+        flt = qdrant_tenant_filter(ctx, domain, include_org_shared=include_org_shared)  # raises if missing
         d = next(iter(self._dense.embed([query]))).tolist()
         s = next(iter(self._sparse.embed([query])))
         res = self.q.query_points(

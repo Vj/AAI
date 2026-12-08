@@ -14,6 +14,8 @@ class TenantContext:
     client_id: str
     actor: str = "system"
     role: str = "consultant"  # consultant | reviewer | admin
+    mfa_verified: bool = False
+    auth_method: str = "dev"
 
     def require(self) -> TenantContext:
         if not self.client_id or not self.client_id.strip():
@@ -21,13 +23,21 @@ class TenantContext:
         return self
 
 
-def qdrant_tenant_filter(ctx: TenantContext, domain: str):
+def qdrant_tenant_filter(ctx: TenantContext, domain: str, include_org_shared: bool = False):
     """The ONLY way to build a Qdrant filter. Refuses to build one without client_id + domain."""
     from qdrant_client.http import models
 
     ctx.require()
     if not domain:
         raise TenantError("domain is required")
+    if include_org_shared:
+        return models.Filter(
+            must=[models.FieldCondition(key="domain", match=models.MatchValue(value=domain))],
+            should=[
+                models.FieldCondition(key="client_id", match=models.MatchValue(value=ctx.client_id)),
+                models.FieldCondition(key="client_id", match=models.MatchValue(value="org_shared")),
+            ],
+        )
     return models.Filter(
         must=[
             models.FieldCondition(key="client_id", match=models.MatchValue(value=ctx.client_id)),

@@ -10,6 +10,7 @@ from docx import Document
 
 from aai.agents.contracts.pdf_extract import extract_text_from_pdf
 from aai.agents.contracts.rules import BreachRuleSet, ContractPlaybook
+from aai.core.documents import compare_documents
 from aai.core.llm import LLM
 from aai.core.redaction import Redactor
 from aai.schemas.contracts import Clause, ClauseRisk, ContractReviewReport, Deviation
@@ -216,3 +217,21 @@ def review_contract_file(path: str | Path, llm: LLM | None = None) -> ContractRe
             p.read_text(encoding="utf-8"), playbook_keys=pb.clauses.keys(), llm=llm
         )
     return evaluate_contract(clauses, document_name=p.name, playbook=pb)
+
+
+def compare_contract_versions(path_v1: str | Path, path_v2: str | Path) -> dict:
+    """Compare two contract versions on both text diffs and playbook deviation deltas."""
+    r1 = review_contract_file(path_v1)
+    r2 = review_contract_file(path_v2)
+    diff = compare_documents(path_v1, path_v2)
+
+    sigs1 = {(d.clause.clause_type, d.finding) for d in r1.deviations}
+    sigs2 = {(d.clause.clause_type, d.finding) for d in r2.deviations}
+    return {
+        "document_diff": diff.model_dump(mode="json"),
+        "v1_deviations": len(r1.deviations),
+        "v2_deviations": len(r2.deviations),
+        "resolved_deviations": sorted(f"{t}: {f}" for t, f in (sigs1 - sigs2)),
+        "new_deviations": sorted(f"{t}: {f}" for t, f in (sigs2 - sigs1)),
+        "v2_report": r2.model_dump(mode="json"),
+    }

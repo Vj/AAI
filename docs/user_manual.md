@@ -145,12 +145,16 @@ AAI_DEV_TOKENS={"tok-tester-01":{"client_id":"acme","role":"consultant","actor":
    aai vapt export data/outputs/acme/report.json --csv-out data/outputs/acme/findings.csv
    ```
 
-#### Option 2 — Unified Offline Portal & Async Large-Scan Queue
+#### Option 2 — Unified AI Command Centre, Orchestrator & Async Queue
 1. **Start the local API server:**
    - Windows: `.\dev.ps1 serve`
    - macOS: `make serve`
-2. Open **`http://127.0.0.1:8000/portal`** in any browser (zero external CDN assets; `/vapt/ui` remains available for direct VAPT-only access).
-3. Use `POST /vapt/runs/async` + `GET /vapt/jobs/{job_id}` for large 500+ finding scans (runs via ARQ/Redis or local background worker), index client reference docs via `aai kb index <dir> --client-id <cid> --domain vapt` (enable with `--rag`), and pass `--pdf --logo logo.png` to `aai vapt render` for branded reports and LibreOffice PDF export. Every rendered `.docx` automatically passes the **Outbound DLP Gate** (`verify_docx_dlp`) before release.
+2. Open **`http://127.0.0.1:8000/portal`** in any browser (all 13 Command Centre sections, zero external CDN assets; `/vapt/ui` remains available for direct VAPT-only access).
+3. Or run natural-language multi-agent orchestration from CLI:
+   ```bash
+   aai orchestrate "Analyse VAPT scan and generate ISO 27001 SoA" --client-id acme --scan scan.xml
+   ```
+4. Use `POST /vapt/runs/async` + `GET /vapt/jobs/{job_id}` for large 500+ finding scans, index tenant or `org_shared` docs via `aai kb index <dir> --client-id <cid> --domain vapt` (`--org-shared --role admin`), search with `aai kb search "<query>" --client-id <cid>`, pass `--pdf --logo logo.png` to `aai vapt render`, benchmark tiers/agents with `aai llm benchmark --all-agents`, and run encrypted backups via `scripts/backup_restore.py`. Every `.docx` passes the **Outbound DLP Gate** before release.
 
 ---
 
@@ -213,10 +217,16 @@ Controls live in `configs/crosswalk/controls.yaml` mapped across **ISO/IEC 27001
 
 | Task | Command | Purpose |
 |---|---|---|
-| Check air-gap & model posture | `aai llm governance` | Verifies `AAI_OFFLINE=true`, local LLM URL, LiteLLM `telemetry: false`, rule/prompt SHA-256s, and latency/retry stats |
+| Check air-gap & model posture | `aai llm governance --verify-network` | Verifies `AAI_OFFLINE=true`, active socket isolation, Docker `internal: true` network, LiteLLM `telemetry: false`, and latency stats |
+| Roll back model tier | `aai llm rollback reason qwen2.5:7b` | Snapshots `configs/models.yaml` and switches tier model with audit provenance |
+| Export DefectDojo / Jira tickets | `aai vapt export-tickets report.json --target defectdojo` | Generates vetted ticket payloads from approved findings only |
+| Enforce artifact retention | `aai audit retention --days 365` (`--apply`) | Lists or purges aged temporary uploads/outputs while preserving immutable audit chains |
+| Verify encrypted backups | `python scripts/backup_restore.py verify aai_backup.zip --password-env AAI_BACKUP_KEY` | Decrypts and verifies every file's SHA-256 manifest non-destructively |
 | Import offline KEV / EPSS | `aai intel import bundle.zip` | Loads signed CISA KEV + FIRST EPSS caches offline with SHA-256 verification |
 | Lookup cached CVE intel | `aai intel lookup CVE-2024-9999` | Instant offline lookup against local `kev.json` + `epss.json` |
-| Run golden eval suite | `aai eval run` (or `--live`) | Validates model behavior against `data/golden/vapt/` cases before model upgrades |
+| Run golden & security eval suite | `aai eval run --all-agents` (or `--live`) | Validates all 7 agents plus prompt-injection, allowlist & tenant-isolation security gates |
+| Benchmark tiers & agents | `aai llm benchmark --all-agents` | Profiles CPU/RAM/disk, tier latency/accuracy, and writes JSON + Markdown reports |
+| Index / search governed KB | `aai kb index <path> --client-id acme` / `aai kb search "<q>" --client-id acme` | Indexes local/Qdrant docs (`--org-shared --role admin` for Staarken baselines) with citations & conflict detection |
 | Gate a model swap | `aai eval run --live --compare data/outputs/eval/run_baseline.json` | Fails exit code if any previously passing test regresses |
 | Review consultant rewrites | `aai vapt corrections --client-id acme` | Shows which fields/findings consultants rewrite most often |
 | Promote vetted fix | `aai vapt promote ENG-01 VAPT-001 --client-id acme --slug broken-auth` | Redacts client terms and adds an approved finding to `data/finding_library/` |

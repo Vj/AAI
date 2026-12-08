@@ -18,6 +18,7 @@ cloud_app = typer.Typer(no_args_is_help=True, help="Phase 3: Read-only cloud/IaC
 redteam_app = typer.Typer(no_args_is_help=True, help="Phase 4: Red team reporting")
 vciso_app = typer.Typer(no_args_is_help=True, help="Phase 4: vCISO posture & risk register")
 kb_app = typer.Typer(no_args_is_help=True, help="Knowledge base indexing & tenant-scoped RAG search")
+docs_app = typer.Typer(no_args_is_help=True, help="Unified Document Intelligence (extract & diff)")
 incident_app = typer.Typer(no_args_is_help=True, help="CERT-In 6-hour incident triage & drafter")
 llm_app = typer.Typer(no_args_is_help=True)
 eval_app = typer.Typer(no_args_is_help=True, help="LLM Ops: offline golden-set evaluation & regression gates")
@@ -31,6 +32,7 @@ app.add_typer(cloud_app, name="cloud")
 app.add_typer(redteam_app, name="redteam")
 app.add_typer(vciso_app, name="vciso")
 app.add_typer(kb_app, name="kb")
+app.add_typer(docs_app, name="docs")
 app.add_typer(incident_app, name="incident")
 app.add_typer(llm_app, name="llm")
 app.add_typer(eval_app, name="eval")
@@ -49,24 +51,33 @@ def llm_ping(tier: str = "fast"):
 
 
 @llm_app.command("governance")
-def llm_governance():
+def llm_governance(
+    verify_network: Annotated[
+        bool, typer.Option("--verify-network", help="Run active socket/Docker/proxy network isolation audit")
+    ] = False,
+):
     """Verify offline air-gap posture, model tiers, rule checksums, and LLM telemetry."""
     from aai.core.governance import (
         collect_model_inventory,
         collect_rule_manifest,
         verify_airgap_compliance,
+        verify_network_isolation,
     )
     from aai.core.llm import summarize_llm_telemetry
 
-    airgap = verify_airgap_compliance()
+    airgap = verify_network_isolation(probe_external=True) if verify_network else verify_airgap_compliance()
+    compliant = airgap["isolated"] if verify_network else airgap["compliant"]
     inv = collect_model_inventory()
     rules = collect_rule_manifest()
     telem = summarize_llm_telemetry()
 
-    status = "[green]COMPLIANT[/green]" if airgap["compliant"] else "[red]NON-COMPLIANT[/red]"
-    console.print(
-        f"Air-gap posture: {status} (endpoint: {airgap['llm_base_url']} [{airgap['llm_endpoint_reason']}])"
+    status = "[green]COMPLIANT[/green]" if compliant else "[red]NON-COMPLIANT[/red]"
+    endpoint_label = (
+        "socket+docker+airgap"
+        if verify_network
+        else f"endpoint: {airgap['llm_base_url']} [{airgap['llm_endpoint_reason']}]"
     )
+    console.print(f"Air-gap posture: {status} ({endpoint_label})")
     for issue in airgap["issues"]:
         console.print(f"  [yellow]- {issue}[/yellow]")
 
@@ -85,8 +96,37 @@ def llm_governance():
     console.print(
         f"Telemetry calls: {telem['total_calls']} (failures={telem['failure_count']}, retries={telem['retry_total']}, p95={telem['p95_latency_ms']}ms)"
     )
-    if not airgap["compliant"]:
+    if not compliant:
         raise typer.Exit(1)
+
+
+@llm_app.command("rollback")
+def llm_rollback(
+    tier: str,
+    target_model: str,
+    client_id: Annotated[str, typer.Option("--client-id")] = "default",
+):
+    """Snapshot configs/models.yaml and switch a tier's model with audit trail."""
+    from aai.core.governance import rollback_model_tier
+    from aai.core.tenancy import TenantContext
+
+    res = rollback_model_tier(
+        tier, target_model, ctx=TenantContext(client_id=client_id, actor="cli-admin", role="admin")
+    )
+    console.print_json(data=res)
+
+
+@llm_app.command("benchmark")
+def llm_benchmark(
+    live: Annotated[bool, typer.Option("--live")] = False,
+    all_agents: Annotated[
+        bool, typer.Option("--all-agents", help="Also benchmark all 7 agents + security gates")
+    ] = False,
+):
+    """Benchmark model tiers (and optionally all 7 agents) and hardware headroom."""
+    from aai.core.benchmark import benchmark_models
+
+    console.print_json(data=benchmark_models(live=live, all_agents=all_agents))
 
 
 @eval_app.command("run")
@@ -98,13 +138,24 @@ def eval_run(
     compare: Annotated[
         Path | None, typer.Option("--compare", help="Baseline eval JSON/JSONL to gate against")
     ] = None,
+    all_agents: Annotated[
+        bool, typer.Option("--all-agents", help="Run golden & security checks across all 7 agents")
+    ] = False,
+    no_security: Annotated[
+        bool, typer.Option("--no-security", help="Skip negative security gates when running --all-agents")
+    ] = False,
 ):
     """Run golden-set evaluation and optionally check for regressions against a baseline run."""
-    from aai.core.eval_ops import compare_eval_runs, run_golden_suite
+    from aai.core.eval_ops import compare_eval_runs, run_all_agent_evals, run_golden_suite
 
-    rep, path = run_golden_suite(live=live, tag=tag)
+    rep, path = (
+        run_all_agent_evals(live=live, tag=tag, include_security=not no_security)
+        if all_agents
+        else run_golden_suite(live=live, tag=tag)
+    )
     for r in rep["results"]:
-        console.print(("[green]PASS[/green] " if r["pass"] else "[red]FAIL[/red] ") + r["case"])
+        prefix = f"[{r['agent']}] " if "agent" in r else ""
+        console.print(("[green]PASS[/green] " if r["pass"] else "[red]FAIL[/red] ") + prefix + r["case"])
     console.print(f"{rep['passed']}/{rep['total']} passed -> {path}")
     ok = rep["passed"] == rep["total"]
     if compare is not None:
@@ -350,6 +401,30 @@ def vapt_retest(
     console.print(f"[green]wrote {out} (+ .json)[/green]")
 
 
+@vapt.command("export-tickets")
+def vapt_export_tickets(
+    report_json: Path,
+    client_id: Annotated[str, typer.Option("--client-id")] = "default",
+    target: Annotated[str, typer.Option("--target")] = "defectdojo",
+    project_key: Annotated[str, typer.Option("--project-key")] = "SEC",
+    out: Annotated[Path | None, typer.Option("--out", "-o")] = None,
+):
+    """Export approved findings from a VAPT report JSON to normalized DefectDojo or Jira payloads."""
+    from aai.core.tenancy import TenantContext
+    from aai.integrations.tickets import write_ticket_outbox
+    from aai.schemas.vapt import Report
+
+    rep = Report.model_validate_json(report_json.read_text(encoding="utf-8"))
+    res = write_ticket_outbox(
+        TenantContext(client_id=client_id, actor="cli-export", role="reviewer"),
+        rep,
+        target="jira" if target.lower() == "jira" else "defectdojo",
+        project_key=project_key,
+        out_path=out,
+    )
+    console.print_json(data=res)
+
+
 @intel.command("kev-refresh")
 def kev_refresh(
     online: Annotated[bool, typer.Option("--online", help="Allow outbound HTTPS on staging host")] = False,
@@ -444,6 +519,20 @@ def audit_sync_rules():
     console.print(f"[green]Synced {len(rows)} rule sets to Postgres[/green]")
 
 
+@audit.command("retention")
+def audit_retention(
+    client_id: Annotated[str, typer.Option("--client-id")] = "",
+    days: Annotated[int, typer.Option("--days")] = 365,
+    apply: Annotated[bool, typer.Option("--apply", help="Delete matched files older than --days")] = False,
+):
+    """Preview or enforce artifact retention cleanup while preserving audit chains."""
+    from aai.core.governance import enforce_retention_policy
+    from aai.core.tenancy import TenantContext
+
+    ctx = TenantContext(client_id=client_id, actor="cli-admin", role="admin") if client_id else None
+    console.print_json(data=enforce_retention_policy(ctx, max_age_days=days, dry_run=not apply))
+
+
 @client_app.command("purge")
 def client_purge(
     client_id: str,
@@ -536,6 +625,24 @@ def compliance_assess(
     console.print(f"[green]wrote {out}[/green]")
 
 
+@compliance_app.command("grc")
+def compliance_grc(
+    evidence_json: Path,
+    client_id: Annotated[str, typer.Option("--client-id")] = "default",
+    out: Annotated[Path, typer.Option("--out", "-o")] = Path("data/outputs/grc_bundle.json"),
+):
+    """Generate ISO 27001:2022 SoA, Risk Treatment Plan, CAPA & audit checklist JSON."""
+    from aai.agents.compliance.crosswalk import assess_compliance
+    from aai.agents.compliance.grc import build_grc_bundle
+    from aai.schemas.compliance import EvidenceItem
+
+    items = [EvidenceItem.model_validate(x) for x in json.loads(evidence_json.read_text(encoding="utf-8"))]
+    bundle = build_grc_bundle(assess_compliance(items, client_id=client_id))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(bundle.model_dump_json(indent=2), encoding="utf-8")
+    console.print(f"[green]wrote {out}[/green] (readiness: {bundle.readiness_score_pct}%)")
+
+
 @redteam_app.command("report")
 def redteam_report(
     ops_log: Path,
@@ -581,15 +688,31 @@ def kb_index(
     client_id: Annotated[str, typer.Option("--client-id")],
     domain: Annotated[str, typer.Option("--domain")] = "vapt",
     doc_type: Annotated[str, typer.Option("--doc-type")] = "reference",
+    version: Annotated[str, typer.Option("--version")] = "1.0",
+    org_shared: Annotated[
+        bool,
+        typer.Option(
+            "--org-shared", help="Publish to shared read-only org KB (requires admin/reviewer role)"
+        ),
+    ] = False,
+    role: Annotated[str, typer.Option("--role")] = "consultant",
+    qdrant: Annotated[bool, typer.Option("--qdrant", help="Also upsert embeddings into Qdrant")] = False,
 ):
-    """Index tenant reference documents (.md, .txt, .docx, .pdf, .yaml, .json) into Qdrant."""
+    """Index tenant or org_shared reference documents into offline KB (and optionally Qdrant)."""
     from aai.core.tenancy import TenantContext
-    from aai.retrieval.indexer import index_path
-    from aai.retrieval.qdrant_store import TenantStore
+    from aai.retrieval.service import SharedKnowledgeService
 
-    ctx = TenantContext(client_id=client_id, actor="cli-kb")
-    n = index_path(TenantStore(), ctx, domain=domain, target=target, doc_type=doc_type)
-    console.print(f"[green]Indexed {n} chunks for {client_id}/{domain}[/green]")
+    ctx = TenantContext(client_id=client_id, actor="cli-kb", role=role)
+    res = SharedKnowledgeService().ingest_local_kb(
+        ctx,
+        domain=domain,
+        target=target,
+        version=version,
+        doc_type=doc_type,
+        shared_org=org_shared,
+        use_qdrant=qdrant,
+    )
+    console.print_json(data=res)
 
 
 @kb_app.command("search")
@@ -598,14 +721,22 @@ def kb_search(
     client_id: Annotated[str, typer.Option("--client-id")],
     domain: Annotated[str, typer.Option("--domain")] = "vapt",
     k: int = 5,
+    include_org_shared: Annotated[bool, typer.Option("--org-shared/--no-org-shared")] = True,
+    qdrant: Annotated[bool, typer.Option("--qdrant", help="Include Qdrant hybrid reranked hits")] = False,
 ):
-    """Search tenant-scoped Qdrant chunks with reranking."""
+    """Search tenant-scoped (and optional read-only org_shared) KB chunks with citations."""
     from aai.core.tenancy import TenantContext
-    from aai.retrieval.hybrid import retrieve
-    from aai.retrieval.qdrant_store import TenantStore
+    from aai.retrieval.service import SharedKnowledgeService
 
-    hits = retrieve(TenantStore(), TenantContext(client_id=client_id), domain, query, k=k)
-    console.print_json(data=hits)
+    res = SharedKnowledgeService().search(
+        TenantContext(client_id=client_id, actor="cli-kb"),
+        domain=domain,
+        query=query,
+        k=k,
+        include_org_shared=include_org_shared,
+        use_qdrant=qdrant,
+    )
+    console.print_json(data=res)
 
 
 @incident_app.command("draft")
@@ -628,6 +759,54 @@ def incident_draft(
         f"[green]wrote {out}[/green] | Category: {draft.cert_in_category} | "
         f"6h deadline (UTC): {draft.reporting_deadline.isoformat()}"
     )
+
+
+@docs_app.command("extract")
+def docs_extract(path: Path, ocr: Annotated[bool, typer.Option("--ocr")] = False):
+    """Extract text, tables, metadata, and provenance chunks from a document."""
+    from aai.core.documents import process_document
+
+    console.print_json(data=process_document(path, use_ocr=ocr).model_dump(mode="json"))
+
+
+@docs_app.command("compare")
+def docs_compare(v1: Path, v2: Path):
+    """Compare two document versions."""
+    from aai.core.documents import compare_documents
+
+    console.print_json(data=compare_documents(v1, v2).model_dump(mode="json"))
+
+
+@app.command("orchestrate")
+def orchestrate_cmd(
+    instruction: str,
+    client_id: Annotated[str, typer.Option("--client-id")] = "default",
+    scan: Annotated[Path | None, typer.Option("--scan")] = None,
+    contract: Annotated[Path | None, typer.Option("--contract")] = None,
+    reviewer: Annotated[str, typer.Option("--reviewer")] = "Reviewer",
+):
+    """Plan, execute, verify, and review a multi-agent workflow from natural-language instruction."""
+    from aai.core.orchestrator import AgentOrchestrator
+    from aai.core.tenancy import TenantContext
+
+    params: dict = {}
+    if scan:
+        params["scan_path"] = str(scan)
+    if contract:
+        params["contract_path"] = str(contract)
+
+    ctx = TenantContext(client_id=client_id, actor="cli-operator", role="reviewer")
+    orch = AgentOrchestrator()
+    plan = orch.plan(ctx, instruction, params=params)
+    plan = orch.execute(ctx, plan.plan_id)
+    console.print_json(data={"plan_id": plan.plan_id, "status": plan.status, "intents": plan.intents})
+    if plan.status == "awaiting_approval" and typer.confirm(
+        f"Approve & deliver plan {plan.plan_id}?", default=True
+    ):
+        delivered = orch.approve(
+            TenantContext(client_id=client_id, actor=reviewer, role="reviewer"), plan.plan_id, approved=True
+        )
+        console.print(f"[green]Plan {delivered.plan_id} status={delivered.status}[/green]")
 
 
 if __name__ == "__main__":

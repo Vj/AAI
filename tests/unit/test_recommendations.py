@@ -174,7 +174,7 @@ def test_async_run_incident_branded_chart_and_portal(monkeypatch, fixtures, tmp_
         portal = client.get("/portal")
         assert portal.status_code == 200
         assert "https://" not in portal.text and "http://" not in portal.text
-        assert "Phase 4 &amp; CERT-In 6h" in portal.text
+        assert "7. vCISO Risk Management &amp; CERT-In 6h Triage" in portal.text
 
         # Async run endpoint
         eng_text = (fixtures / "engagement.json").read_text(encoding="utf-8")

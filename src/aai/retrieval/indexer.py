@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from aai.agents.contracts.pdf_extract import extract_text_from_pdf
 from aai.core.audit import log_event
+from aai.core.documents import process_document
 from aai.core.tenancy import TenantContext
 from aai.retrieval.qdrant_store import Chunk, TenantStore
 
-_TEXT_EXT = {".txt", ".md", ".yaml", ".yml", ".json", ".csv"}
+_TEXT_EXT = {".txt", ".md", ".yaml", ".yml", ".json", ".csv", ".xml", ".docx", ".pdf", ".xlsx"}
 
 
 def chunk_text(text: str, max_chars: int = 900, overlap: int = 120) -> list[str]:
@@ -30,17 +30,7 @@ def chunk_text(text: str, max_chars: int = 900, overlap: int = 120) -> list[str]
 
 
 def extract_document_text(path: Path) -> str:
-    suffix = path.suffix.lower()
-    if suffix == ".docx":
-        from docx import Document
-
-        doc = Document(str(path))
-        return "\n".join(p.text for p in doc.paragraphs if p.text.strip())
-    if suffix == ".pdf":
-        return extract_text_from_pdf(path)
-    if suffix in _TEXT_EXT:
-        return path.read_text(encoding="utf-8", errors="replace")
-    raise ValueError(f"Unsupported knowledge base document type: {path.name}")
+    return process_document(path).text
 
 
 def index_path(
@@ -49,8 +39,9 @@ def index_path(
     domain: str,
     target: str | Path,
     doc_type: str = "reference",
+    version: str = "1.0",
 ) -> int:
-    """Chunk and upsert tenant-scoped reference documents into Qdrant."""
+    """Chunk and upsert tenant-scoped reference documents (with citations) into Qdrant."""
     ctx.require()
     p = Path(target)
     files = (
@@ -59,22 +50,26 @@ def index_path(
         else [
             f
             for f in sorted(p.rglob("*"))
-            if f.is_file()
-            and not f.name.startswith(".")
-            and f.suffix.lower() in (_TEXT_EXT | {".docx", ".pdf"})
+            if f.is_file() and not f.name.startswith(".") and f.suffix.lower() in _TEXT_EXT
         ]
     )
     chunks: list[Chunk] = []
     for f in files:
-        txt = extract_document_text(f)
-        for idx, piece in enumerate(chunk_text(txt), start=1):
+        processed = process_document(f, version=version)
+        for ch in processed.chunks:
             chunks.append(
                 Chunk(
-                    text=piece,
+                    text=ch.text,
                     domain=domain,
                     doc_type=doc_type,
-                    section=f"{f.name}#part{idx}",
-                    extra={"source_file": f.name},
+                    section=ch.section,
+                    extra={
+                        "source_file": f.name,
+                        "doc_id": ch.doc_id,
+                        "version": ch.version,
+                        "page": ch.page,
+                        "citation": ch.citation,
+                    },
                 )
             )
     if not chunks:

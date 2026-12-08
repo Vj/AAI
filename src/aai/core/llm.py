@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 import yaml
 from pydantic import BaseModel, ValidationError
 
-from aai.core.config import get_settings
+from aai.core.config import ROOT, get_settings
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -41,6 +41,23 @@ class LLMCallRecord(BaseModel):
     total_tokens: int | None = None
     success: bool = True
     error: str | None = None
+    fallback_used: bool = False
+    agent_id: str | None = None
+
+
+def fit_prompt_to_budget(system: str, user: str, max_chars: int | None = None) -> tuple[str, bool]:
+    """Deterministically trim oversized user prompts to fit local model context limits."""
+    budget = max_chars if max_chars is not None else get_settings().llm_max_context_chars
+    budget = max(512, int(budget))
+    available = max(256, budget - len(system) - 64)
+    if len(user) <= available:
+        return user, False
+    marker = "\n...[truncated for local context budget]...\n"
+    keep = max(64, available - len(marker))
+    head = int(keep * 0.65)
+    tail = keep - head
+    trimmed = f"{user[:head]}{marker}{user[-tail:]}" if tail > 0 else f"{user[:head]}{marker}"
+    return trimmed, True
 
 
 def is_local_endpoint(url: str, allow_lan: bool = True) -> tuple[bool, str]:
@@ -150,6 +167,13 @@ class LiteLLMClient:
         self._client = OpenAI(base_url=s.llm_base_url, api_key=s.llm_api_key, timeout=s.llm_timeout_s)
         cfg = yaml.safe_load((s.configs_dir / "models.yaml").read_text(encoding="utf-8"))
         self._tiers = cfg["tiers"]
+        self._agent_routing: dict[str, str] = dict(cfg.get("agent_routing") or {})
+        self._fallback_order: list[str] = list(cfg.get("fallback_order") or ["reason", "fast"])
+
+    def _tiers_for_agent(self, agent_id: str, override_tier: str | None = None) -> list[str]:
+        primary = override_tier or self._agent_routing.get(agent_id) or "reason"
+        ordered = [primary] + [t for t in self._fallback_order if t != primary]
+        return [t for t in dict.fromkeys(ordered) if t in self._tiers] or list(self._tiers.keys())
 
     def _tier(self, tier: str) -> dict:
         if tier not in self._tiers:
@@ -208,12 +232,21 @@ class LiteLLMClient:
         )
         return (resp.choices[0].message.content or ""), toks
 
-    def chat(self, tier: str, system: str, user: str) -> str:
+    def chat(
+        self,
+        tier: str,
+        system: str,
+        user: str,
+        *,
+        agent_id: str | None = None,
+        fallback_used: bool = False,
+    ) -> str:
         t0 = time.perf_counter()
         t = self._tier(tier)
+        bounded_user, _ = fit_prompt_to_budget(system, user, t.get("max_context_chars"))
         sys_hash = hashlib.sha256(system.encode("utf-8")).hexdigest()[:16]
         try:
-            content, (pt, ct, tt) = self._raw_chat(tier, system, user)
+            content, (pt, ct, tt) = self._raw_chat(tier, system, bounded_user)
             if self._telemetry:
                 record_llm_call(
                     LLMCallRecord(
@@ -227,6 +260,8 @@ class LiteLLMClient:
                         completion_tokens=ct,
                         total_tokens=tt,
                         success=True,
+                        fallback_used=fallback_used,
+                        agent_id=agent_id,
                     )
                 )
             return content
@@ -242,11 +277,23 @@ class LiteLLMClient:
                         latency_ms=round((time.perf_counter() - t0) * 1000.0, 2),
                         success=False,
                         error=type(e).__name__,
+                        fallback_used=fallback_used,
+                        agent_id=agent_id,
                     )
                 )
             raise
 
-    def structured(self, tier: str, schema: type[T], system: str, user: str, retries: int = 2) -> T:
+    def structured(
+        self,
+        tier: str,
+        schema: type[T],
+        system: str,
+        user: str,
+        retries: int = 2,
+        *,
+        agent_id: str | None = None,
+        fallback_used: bool = False,
+    ) -> T:
         t0 = time.perf_counter()
         t = self._tier(tier)
         sys_hash = hashlib.sha256(system.encode("utf-8")).hexdigest()[:16]
@@ -255,7 +302,8 @@ class LiteLLMClient:
             f"{system}\n\nRespond with ONE JSON object only, no prose, no markdown fences, "
             f"matching this JSON Schema:\n{schema_json}"
         )
-        cache_key = self._cache_key(t["model"], schema.__name__, sys_full, user)
+        bounded_user, _ = fit_prompt_to_budget(sys_full, user, t.get("max_context_chars"))
+        cache_key = self._cache_key(t["model"], schema.__name__, sys_full, bounded_user)
         if self._cache_enabled and float(t.get("temperature", 0.0)) == 0.0:
             cached = self._cache_get(cache_key)
             if cached is not None:
@@ -273,7 +321,7 @@ class LiteLLMClient:
             if self._json_schema_mode
             else None
         )
-        prompt, last_err = user, ""
+        prompt, last_err = bounded_user, ""
         pt_sum, ct_sum, tt_sum = 0, 0, 0
         saw_usage = False
         for attempt in range(retries + 1):
@@ -301,14 +349,14 @@ class LiteLLMClient:
                             completion_tokens=ct_sum if saw_usage else None,
                             total_tokens=tt_sum if saw_usage else None,
                             success=True,
+                            fallback_used=fallback_used,
+                            agent_id=agent_id,
                         )
                     )
                 return parsed
             except (ValidationError, ValueError) as e:
                 last_err = str(e)[:1500]
-                prompt = (
-                    f"{user}\n\nYour previous answer was invalid:\n{last_err}\nReturn corrected JSON only."
-                )
+                prompt = f"{bounded_user}\n\nYour previous answer was invalid:\n{last_err}\nReturn corrected JSON only."
         if self._telemetry:
             record_llm_call(
                 LLMCallRecord(
@@ -324,9 +372,63 @@ class LiteLLMClient:
                     total_tokens=tt_sum if saw_usage else None,
                     success=False,
                     error="ValidationError",
+                    fallback_used=fallback_used,
+                    agent_id=agent_id,
                 )
             )
         raise ValueError(f"LLM failed schema validation after {retries + 1} attempts: {last_err}")
+
+    def chat_for_agent(
+        self,
+        agent_id: str,
+        system: str,
+        user: str,
+        override_tier: str | None = None,
+    ) -> tuple[str, dict]:
+        tiers = self._tiers_for_agent(agent_id, override_tier)
+        last_exc: Exception | None = None
+        attempted: list[str] = []
+        for idx, tier in enumerate(tiers):
+            attempted.append(tier)
+            try:
+                content = self.chat(tier, system, user, agent_id=agent_id, fallback_used=idx > 0)
+                return content, {
+                    "agent_id": agent_id,
+                    "tier_used": tier,
+                    "fallback_used": idx > 0,
+                    "attempted_tiers": attempted,
+                }
+            except Exception as exc:
+                last_exc = exc
+        raise last_exc or RuntimeError(f"No model tiers available for agent {agent_id!r}")
+
+    def structured_for_agent(
+        self,
+        agent_id: str,
+        schema: type[T],
+        system: str,
+        user: str,
+        retries: int = 2,
+        override_tier: str | None = None,
+    ) -> tuple[T, dict]:
+        tiers = self._tiers_for_agent(agent_id, override_tier)
+        last_exc: Exception | None = None
+        attempted: list[str] = []
+        for idx, tier in enumerate(tiers):
+            attempted.append(tier)
+            try:
+                parsed = self.structured(
+                    tier, schema, system, user, retries=retries, agent_id=agent_id, fallback_used=idx > 0
+                )
+                return parsed, {
+                    "agent_id": agent_id,
+                    "tier_used": tier,
+                    "fallback_used": idx > 0,
+                    "attempted_tiers": attempted,
+                }
+            except Exception as exc:
+                last_exc = exc
+        raise last_exc or RuntimeError(f"No model tiers available for agent {agent_id!r}")
 
 
 def get_llm() -> LLM:
@@ -380,6 +482,8 @@ class StubLLM:
         if schema is EnrichedFields:
             m = re.search(r"LIBRARY_ID:\s*(\S+)", user)
             lib = FindingLibrary.load().get(m.group(1)) if m else None
+            if m and lib is None and (ROOT / "data" / "finding_library").is_dir():
+                lib = FindingLibrary.load(ROOT / "data" / "finding_library").get(m.group(1))
             if lib:
                 return EnrichedFields(  # type: ignore[return-value]
                     description=lib.description,
@@ -401,3 +505,46 @@ class StubLLM:
                 confidence="low",
             )
         raise NotImplementedError(f"StubLLM cannot produce {schema}")
+
+    def _routed_tier(self, agent_id: str, override_tier: str | None = None) -> str:
+        if override_tier:
+            return override_tier
+        try:
+            cfg = yaml.safe_load((get_settings().configs_dir / "models.yaml").read_text(encoding="utf-8"))
+            return str((cfg.get("agent_routing") or {}).get(agent_id) or "reason")
+        except Exception:
+            return "reason"
+
+    def chat_for_agent(
+        self,
+        agent_id: str,
+        system: str,
+        user: str,
+        override_tier: str | None = None,
+    ) -> tuple[str, dict]:
+        tier = self._routed_tier(agent_id, override_tier)
+        bounded_user, _ = fit_prompt_to_budget(system, user)
+        return self.chat(tier, system, bounded_user), {
+            "agent_id": agent_id,
+            "tier_used": tier,
+            "fallback_used": False,
+            "attempted_tiers": [tier],
+        }
+
+    def structured_for_agent(
+        self,
+        agent_id: str,
+        schema: type[T],
+        system: str,
+        user: str,
+        retries: int = 2,
+        override_tier: str | None = None,
+    ) -> tuple[T, dict]:
+        tier = self._routed_tier(agent_id, override_tier)
+        bounded_user, _ = fit_prompt_to_budget(system, user)
+        return self.structured(tier, schema, system, bounded_user, retries=retries), {
+            "agent_id": agent_id,
+            "tier_used": tier,
+            "fallback_used": False,
+            "attempted_tiers": [tier],
+        }

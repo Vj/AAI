@@ -9,7 +9,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
-from aai.agents.contracts.review import review_contract_file
+from aai.agents.contracts.review import compare_contract_versions, review_contract_file
 from aai.api.deps import get_tenant, require_roles
 from aai.core.audit import log_event
 from aai.core.config import get_settings
@@ -83,3 +83,31 @@ async def redline_contract(
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         filename=out_path.name,
     )
+
+
+@router.post("/compare")
+async def api_compare_contracts(
+    file_v1: Annotated[UploadFile, File(...)],
+    file_v2: Annotated[UploadFile, File(...)],
+    ctx: Annotated[TenantContext, Depends(get_tenant)],
+):
+    p1 = tempfile.NamedTemporaryFile(
+        suffix=Path(file_v1.filename or "v1.docx").suffix or ".docx", delete=False
+    )
+    p2 = tempfile.NamedTemporaryFile(
+        suffix=Path(file_v2.filename or "v2.docx").suffix or ".docx", delete=False
+    )
+    path1, path2 = Path(p1.name), Path(p2.name)
+    try:
+        try:
+            p1.write(await file_v1.read())
+            p2.write(await file_v2.read())
+        finally:
+            p1.close()
+            p2.close()
+        res = compare_contract_versions(path1, path2)
+        log_event(ctx, "contracts.compare", detail={"new_deviations": len(res["new_deviations"])})
+        return res
+    finally:
+        path1.unlink(missing_ok=True)
+        path2.unlink(missing_ok=True)

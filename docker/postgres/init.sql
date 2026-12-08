@@ -65,6 +65,15 @@ CREATE TABLE rule_versions (
     UNIQUE (rule_set, version)
 );
 
+-- Durable orchestrator plans (Sprint 3): survives worker/API container restarts under RLS.
+CREATE TABLE orchestrator_plans (
+    plan_id    text PRIMARY KEY,
+    client_id  text NOT NULL REFERENCES clients(client_id),
+    status     text NOT NULL DEFAULT 'planned',
+    payload    jsonb NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
 -- ---------------------------------------------------------------- row-level security
 -- The app must run:  SELECT set_config('app.client_id', '<id>', true);  at the start of each transaction.
 -- If it forgets, current_setting returns NULL and NO rows match. It fails closed.
@@ -72,6 +81,8 @@ ALTER TABLE engagements ENABLE ROW LEVEL SECURITY;  ALTER TABLE engagements FORC
 ALTER TABLE findings    ENABLE ROW LEVEL SECURITY;  ALTER TABLE findings    FORCE ROW LEVEL SECURITY;
 ALTER TABLE corrections ENABLE ROW LEVEL SECURITY;  ALTER TABLE corrections FORCE ROW LEVEL SECURITY;
 ALTER TABLE audit_log   ENABLE ROW LEVEL SECURITY;  ALTER TABLE audit_log   FORCE ROW LEVEL SECURITY;
+ALTER TABLE orchestrator_plans ENABLE ROW LEVEL SECURITY;
+ALTER TABLE orchestrator_plans FORCE ROW LEVEL SECURITY;
 
 CREATE POLICY tenant_isolation ON engagements
   USING (client_id = current_setting('app.client_id', true))
@@ -85,10 +96,13 @@ CREATE POLICY tenant_isolation ON corrections
 CREATE POLICY tenant_isolation ON audit_log
   USING (client_id = current_setting('app.client_id', true))
   WITH CHECK (client_id = current_setting('app.client_id', true));
+CREATE POLICY tenant_isolation ON orchestrator_plans
+  USING (client_id = current_setting('app.client_id', true))
+  WITH CHECK (client_id = current_setting('app.client_id', true));
 
 -- ---------------------------------------------------------------- privileges
 GRANT SELECT ON clients, rule_versions TO aai_app;
-GRANT SELECT, INSERT, UPDATE ON engagements, findings TO aai_app;
+GRANT SELECT, INSERT, UPDATE ON engagements, findings, orchestrator_plans TO aai_app;
 GRANT SELECT, INSERT ON corrections TO aai_app;
 -- audit_log: insert + read only. No UPDATE/DELETE grant = immutable to the app.
 GRANT SELECT, INSERT ON audit_log TO aai_app;

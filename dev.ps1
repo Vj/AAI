@@ -70,9 +70,11 @@ function FormatCode {
 }
 
 function EvalRun   { & (Get-VenvPython) scripts\run_eval.py; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+function EvalAll   { & (Get-VenvPython) scripts\run_eval.py --all-agents; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
 function EvalLive  { & (Get-VenvPython) scripts\run_eval.py --live; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
 function Ping      { & (Get-VenvPython) -m aai.cli llm ping }
 function Governance { & (Get-VenvPython) -m aai.cli llm governance; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+function NetworkCheck { & (Get-VenvPython) -m aai.cli llm governance --verify-network; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
 function Serve     { & (Get-VenvPython) -m uvicorn aai.api.main:app --host 127.0.0.1 --port 8000 }
 
 function Template {
@@ -91,11 +93,13 @@ switch ($Task) {
     "test"        { Test }
     "lint"        { Lint }
     "format"      { FormatCode }
-    "eval"        { EvalRun }
-    "eval-live"   { EvalLive }
-    "governance"  { Governance }
-    "serve"       { Serve }
-    "ping"        { Ping }
-    "template"    { Template }
-    default       { Write-Host "Unknown task '$Task'. Options: install, up, down, logs, pull-models, test, lint, format, eval, eval-live, governance, serve, ping, template" }
+    "eval"          { EvalRun }
+    "eval-all"      { EvalAll }
+    "eval-live"     { EvalLive }
+    "governance"    { Governance }
+    "network-check" { NetworkCheck }
+    "serve"         { Serve }
+    "ping"          { Ping }
+    "template"      { Template }
+    default         { Write-Host "Unknown task '$Task'. Options: install, up, down, logs, pull-models, test, lint, format, eval, eval-all, eval-live, governance, network-check, serve, ping, template" }
 }

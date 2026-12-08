@@ -36,6 +36,8 @@ class FindingLibrary:
     @classmethod
     def load(cls, directory: Path | None = None) -> FindingLibrary:
         d = directory or (get_settings().data_dir / "finding_library")
+        if not d.is_dir():
+            return cls([])
         entries = [
             LibraryEntry.model_validate(yaml.safe_load(p.read_text(encoding="utf-8")))
             for p in sorted(d.glob("*.yaml"))

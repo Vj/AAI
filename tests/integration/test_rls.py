@@ -18,6 +18,7 @@ def admin():
     except Exception as e:
         pytest.skip(f"Postgres not reachable: {e}")
     yield conn
+    conn.execute("DELETE FROM orchestrator_plans WHERE plan_id LIKE 'RLS-%'")
     conn.execute("DELETE FROM findings WHERE engagement_id LIKE 'RLS-%'")
     conn.execute("DELETE FROM engagements WHERE engagement_id LIKE 'RLS-%'")
     conn.execute("DELETE FROM clients WHERE client_id LIKE 'rls-%'")
@@ -48,3 +49,25 @@ def test_missing_tenant_setting_returns_nothing(admin):
 
     with pg.connect(get_settings().database_url) as c:
         assert c.execute("SELECT count(*) FROM engagements").fetchone()[0] == 0  # fails closed
+
+
+def test_orchestrator_plans_rls_isolation(admin):
+    from aai.core.db import tenant_conn
+    from aai.core.tenancy import TenantContext
+
+    for cid in ("rls-a", "rls-b"):
+        admin.execute("INSERT INTO clients VALUES (%s,%s) ON CONFLICT DO NOTHING", (cid, cid))
+    a, b = TenantContext("rls-a"), TenantContext("rls-b")
+    with tenant_conn(a) as c:
+        c.execute(
+            "INSERT INTO orchestrator_plans (plan_id, client_id, status, payload)"
+            " VALUES ('RLS-PLAN-1', 'rls-a', 'planned', '{\"plan_id\":\"RLS-PLAN-1\"}')"
+        )
+    with tenant_conn(b) as c:
+        assert (
+            c.execute("SELECT count(*) FROM orchestrator_plans WHERE plan_id='RLS-PLAN-1'").fetchone()[0] == 0
+        )
+    with tenant_conn(a) as c:
+        assert (
+            c.execute("SELECT count(*) FROM orchestrator_plans WHERE plan_id='RLS-PLAN-1'").fetchone()[0] == 1
+        )
