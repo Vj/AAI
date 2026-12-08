@@ -1,7 +1,7 @@
 # AAI architecture (Phases 1–4)
 
-- **Phase 1 (VAPT):** `scan -> ingestion (defusedxml, dedupe, cross-tool correlation) -> scrub secrets -> redact -> wrap untrusted -> LLM (EnrichedFields) -> restore -> deterministic guards + KEV/EPSS -> CVSS -> HUMAN REVIEW GATE (CLI / Workbench UI + corrections) -> ExecutiveSummary -> Report -> docxtpl / CSV`
-- **Phase 2 (Contracts):** `DOCX/text -> clause classification -> deterministic playbook + breach_notification.yaml checks -> needs_legal_verification gate -> tracked OOXML redlines + Word comments`
+- **Phase 1 (VAPT):** `scan -> ingestion (defusedxml, dedupe, cross-tool correlation) -> scrub secrets -> redact + Qdrant KB grounding -> wrap untrusted -> LLM (JSON Schema constrained + telemetry) -> restore -> deterministic guards (CVE + IP/URL grounding + KEV/EPSS) -> CVSS -> HUMAN REVIEW GATE (CLI / Offline Portal / async ARQ) -> ExecutiveSummary -> Report -> docxtpl + Pillow chart/logo / CSV / PDF -> Outbound DLP Gate`
+- **Phase 2 (Contracts):** `DOCX/PDF/text -> clause classification -> deterministic playbook + breach_notification.yaml checks -> needs_legal_verification gate -> tracked OOXML redlines + Word comments -> Outbound DLP Gate`
 - **Phase 3 (Compliance & Cloud):** `EvidenceItem + offline Prowler/ScoutSuite/Trivy findings -> controls.yaml crosswalk (ISO 27001:2022, SOC 2, DPDP, CERT-In) -> multi-sheet .xlsx`
 - **Phase 4 (Red Team & vCISO):** `report-only MITRE ATT&CK timelines, MTTD metrics & Mermaid attack paths; cross-engagement vCISO SLA risk registers & scheduled digests`
 - **LLM Ops & Governance:** `offline egress guard (loopback/LAN only) -> privacy-safe telemetry (prompt hashes, tokens, retries) -> model/rule/prompt SHA-256 manifest -> golden regression gate -> corrections-to-library flywheel -> tamper-verified Governance Evidence Pack`

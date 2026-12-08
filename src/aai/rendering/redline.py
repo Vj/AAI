@@ -18,6 +18,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.text.paragraph import Paragraph
 
+from aai.core.dlp import verify_docx_dlp
 from aai.schemas.contracts import ContractReviewReport
 
 _ids = count(9000)
@@ -172,4 +173,9 @@ def apply_redlines(
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     doc.save(str(out))
+    if not allow_unverified:
+        dlp_issues = verify_docx_dlp(out)
+        if dlp_issues:
+            out.unlink(missing_ok=True)
+            raise ContractReleaseBlocked("Outbound DLP blocked:\n  - " + "\n  - ".join(dlp_issues))
     return out

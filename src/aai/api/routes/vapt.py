@@ -5,14 +5,16 @@ import tempfile
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 
 from aai.agents.vapt.workbench import (
     FindingPatch,
     approve_run,
+    create_job_record,
     create_run,
     list_runs,
+    load_job_record,
     load_run,
     patch_finding,
 )
@@ -139,6 +141,7 @@ async def api_create_run(
     correlate: bool = False,
     scrub: bool = True,
     stub: bool = False,
+    use_rag: bool = False,
 ):
     data = await file.read()
     found = _ingest_upload(data, file.filename or "scan", correlate=correlate)
@@ -146,8 +149,85 @@ async def api_create_run(
         context = json.loads(engagement_json)
     except json.JSONDecodeError as e:
         raise HTTPException(422, f"Invalid engagement_json: {e}") from e
-    run = create_run(ctx, context, found, stub=stub, scrub=scrub)
+    run = create_run(ctx, context, found, stub=stub, scrub=scrub, use_rag=use_rag)
     return {"engagement_id": run["engagement_id"], "findings": run["findings"], "notes": run["notes"]}
+
+
+@router.post("/runs/async", status_code=202)
+async def api_create_run_async(
+    background_tasks: BackgroundTasks,
+    file: Annotated[UploadFile, File(...)],
+    engagement_json: Annotated[str, Form(...)],
+    ctx: Annotated[TenantContext, Depends(get_tenant)],
+    correlate: bool = False,
+    scrub: bool = True,
+    stub: bool = False,
+    use_rag: bool = False,
+    prefer_arq: bool = False,
+):
+    from aai.workers.tasks import enrich_vapt_run_job
+
+    data = await file.read()
+    found = _ingest_upload(data, file.filename or "scan", correlate=correlate)
+    try:
+        context = json.loads(engagement_json)
+    except json.JSONDecodeError as e:
+        raise HTTPException(422, f"Invalid engagement_json: {e}") from e
+    raw_dicts = [f.model_dump(mode="json") for f in found]
+    eng_id = context["engagement"]["id"]
+    job = create_job_record(ctx, eng_id, total_findings=len(raw_dicts))
+
+    enqueued_arq = False
+    if prefer_arq:
+        try:
+            from arq import create_pool
+
+            from aai.workers.tasks import WorkerSettings
+
+            if WorkerSettings.redis_settings is not None:
+                pool = await create_pool(WorkerSettings.redis_settings)
+                try:
+                    await pool.enqueue_job(
+                        "enrich_vapt_run_job",
+                        ctx.client_id,
+                        ctx.actor,
+                        ctx.role,
+                        job["job_id"],
+                        context,
+                        raw_dicts,
+                        stub,
+                        scrub,
+                        use_rag,
+                    )
+                    enqueued_arq = True
+                finally:
+                    await pool.aclose()
+        except Exception:
+            enqueued_arq = False
+
+    if not enqueued_arq:
+        background_tasks.add_task(
+            enrich_vapt_run_job,
+            {},
+            ctx.client_id,
+            ctx.actor,
+            ctx.role,
+            job["job_id"],
+            context,
+            raw_dicts,
+            stub,
+            scrub,
+            use_rag,
+        )
+    return {**job, "queue": "arq" if enqueued_arq else "local-background"}
+
+
+@router.get("/jobs/{job_id}")
+def api_get_job(job_id: str, ctx: Annotated[TenantContext, Depends(get_tenant)]):
+    try:
+        return load_job_record(ctx, job_id)
+    except FileNotFoundError as e:
+        raise HTTPException(404, str(e)) from e
 
 
 @router.get("/runs/{engagement_id}")

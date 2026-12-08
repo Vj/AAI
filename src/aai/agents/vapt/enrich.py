@@ -9,16 +9,18 @@ import json
 import re
 from collections.abc import Callable
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from aai.agents.vapt.library import LibraryEntry
 from aai.core.llm import LLM
-from aai.core.redaction import Redactor, injection_flags, wrap_untrusted
+from aai.core.redaction import _IPV4, Redactor, injection_flags, wrap_untrusted
 from aai.schemas.vapt import SEVERITY_ORDER, EnrichedFields, RawFinding, Severity
 from aai.scoring.cvss import is_valid_vector, score_vector
 from aai.scoring.intel import lookup_cve_intel
 
 PROMPTS = Path(__file__).parent / "prompts"
 _CVE = re.compile(r"CVE-\d{4}-\d{4,}", re.I)
+_URL_RE = re.compile(r"https?://[^\s<>\"')]+", re.I)
 _TOOL_SEV = {
     "critical": Severity.CRITICAL,
     "high": Severity.HIGH,
@@ -124,11 +126,51 @@ def enrich_finding(
 
     # deterministic guards
     allowed_cves = {c.upper() for c in (raw.cve or [])}
-    invented = {
-        c.upper() for c in _CVE.findall(" ".join([out.description, out.business_impact, out.remediation]))
-    } - allowed_cves
+    out_blob = " ".join([out.description, out.business_impact, out.remediation, *out.steps_to_reproduce])
+    invented = {c.upper() for c in _CVE.findall(out_blob)} - allowed_cves
     if invented:
         notes.append(f"model mentioned CVE IDs not in scan data: {sorted(invented)}")
+
+    allowed_blob = " ".join(
+        [
+            raw.title,
+            raw.description_raw or "",
+            *[f"{a.identifier} {a.detail or ''}" for a in raw.assets],
+            *[f"{e.caption} {e.request or ''} {e.response or ''} {e.output or ''}" for e in raw.evidence],
+            *(
+                [
+                    lib.description,
+                    lib.business_impact,
+                    lib.remediation,
+                    *(r.url or "" for r in lib.references),
+                ]
+                if lib
+                else []
+            ),
+            *(str(c.get("text", "")) for c in chunks),
+        ]
+    )
+    allowed_ips = set(_IPV4.findall(allowed_blob))
+    invented_ips = set(_IPV4.findall(out_blob)) - allowed_ips
+    if invented_ips:
+        notes.append(f"model mentioned IP(s) not in scan data: {sorted(invented_ips)}")
+
+    allowed_hosts = {
+        (urlsplit(u).hostname or "").lower() for u in _URL_RE.findall(allowed_blob) if urlsplit(u).hostname
+    }
+    for a in raw.assets:
+        h = (urlsplit(a.identifier).hostname or a.identifier.split("/")[0]).lower()
+        if h:
+            allowed_hosts.add(h)
+    invented_hosts = sorted(
+        {
+            (urlsplit(u).hostname or "").lower()
+            for u in _URL_RE.findall(out_blob)
+            if urlsplit(u).hostname and (urlsplit(u).hostname or "").lower() not in allowed_hosts
+        }
+    )
+    if invented_hosts:
+        notes.append(f"model mentioned URL host(s) not in scan data: {invented_hosts}")
     if not is_valid_vector(out.cvss_vector):
         notes.append(f"invalid CVSS vector from model: {out.cvss_vector!r}")
         if lib:

@@ -145,12 +145,12 @@ AAI_DEV_TOKENS={"tok-tester-01":{"client_id":"acme","role":"consultant","actor":
    aai vapt export data/outputs/acme/report.json --csv-out data/outputs/acme/findings.csv
    ```
 
-#### Option 2 — LAN Offline Reviewer Workbench UI
+#### Option 2 — Unified Offline Portal & Async Large-Scan Queue
 1. **Start the local API server:**
    - Windows: `.\dev.ps1 serve`
    - macOS: `make serve`
-2. **Create a run via API** (`POST /vapt/runs`), then open **`http://127.0.0.1:8000/vapt/ui`** in any browser (zero external assets).
-3. Enter your `reviewer` bearer token and Engagement ID -> inspect findings, refine descriptions/CVSS vectors/remediations (automatically logged to `corrections.jsonl`), click **Save & Approve**, then **Approve & Finalize**, and download `/vapt/runs/{engagement_id}/docx`.
+2. Open **`http://127.0.0.1:8000/portal`** in any browser (zero external CDN assets; `/vapt/ui` remains available for direct VAPT-only access).
+3. Use `POST /vapt/runs/async` + `GET /vapt/jobs/{job_id}` for large 500+ finding scans (runs via ARQ/Redis or local background worker), index client reference docs via `aai kb index <dir> --client-id <cid> --domain vapt` (enable with `--rag`), and pass `--pdf --logo logo.png` to `aai vapt render` for branded reports and LibreOffice PDF export. Every rendered `.docx` automatically passes the **Outbound DLP Gate** (`verify_docx_dlp`) before release.
 
 ---
 
@@ -158,7 +158,7 @@ AAI_DEV_TOKENS={"tok-tester-01":{"client_id":"acme","role":"consultant","actor":
 
 Playbook & regulatory deadlines live in `configs/rules/contract_playbook.yaml` and `configs/rules/breach_notification.yaml`.
 
-1. **Review an MSA / DPA / NDA (`.docx` or `.txt`) and inspect deviations:**
+1. **Review an MSA / DPA / NDA (`.docx`, `.pdf`, or `.txt`) and inspect deviations:**
    ```bash
    aai contracts review client_msa.docx
    ```
@@ -200,7 +200,12 @@ Controls live in `configs/crosswalk/controls.yaml` mapped across **ISO/IEC 27001
    ```bash
    aai vciso digest data/outputs/acme --client-id acme --out data/outputs/acme/vciso_digest.md
    ```
-   - API routes: `POST /redteam/report`, `GET /vciso/digest`.
+3. **CERT-In 6-Hour Incident Triage & Notification Drafter:**
+   Convert SIEM/firewall logs or incident JSON into a classified CERT-In notification draft (exact 6h deadline + 180-day log checklist, with secrets scrubbed):
+   ```bash
+   aai incident draft alert_log.txt --client-name "Acme Payments" --out data/outputs/acme/certin_6h.md
+   ```
+   - API route: `POST /incident/draft` (also available inside the **Phase 4 & CERT-In 6h** tab of `/portal`).
 
 ---
 

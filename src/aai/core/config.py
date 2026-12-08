@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     llm_base_url: str = "http://127.0.0.1:4000/v1"
     llm_api_key: str = "sk-aai-local-change-me"
     llm_timeout_s: float = 300.0
+    llm_json_schema_mode: bool = True
+    llm_cache_enabled: bool = True
 
     dev_tokens: str = Field(default="{}", description="JSON {token: client_id}. Dev only.")
     audit_backend: Literal["jsonl", "postgres", "both"] = "jsonl"

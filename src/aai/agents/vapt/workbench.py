@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import re
+import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -58,26 +60,87 @@ def _corrections_path(ctx: TenantContext) -> Path:
     return get_settings().data_dir / "outputs" / ctx.client_id / "corrections.jsonl"
 
 
+def _job_path(ctx: TenantContext, job_id: str) -> Path:
+    ctx.require()
+    if not _SAFE_ID.fullmatch(job_id):
+        raise ValueError(f"Invalid job_id {job_id!r}")
+    return get_settings().data_dir / "outputs" / ctx.client_id / "jobs" / f"{job_id}.json"
+
+
+def create_job_record(ctx: TenantContext, engagement_id: str, total_findings: int) -> dict:
+    job_id = f"job-{uuid.uuid4().hex[:12]}"
+    rec = {
+        "job_id": job_id,
+        "client_id": ctx.client_id,
+        "engagement_id": engagement_id,
+        "status": "queued",
+        "total_findings": total_findings,
+        "processed_findings": 0,
+        "created_at": datetime.now(UTC).isoformat(),
+        "updated_at": datetime.now(UTC).isoformat(),
+        "error": None,
+    }
+    p = _job_path(ctx, job_id)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(rec, indent=2), encoding="utf-8")
+    return rec
+
+
+def update_job_record(ctx: TenantContext, job_id: str, **updates) -> dict:
+    p = _job_path(ctx, job_id)
+    rec = json.loads(p.read_text(encoding="utf-8"))
+    rec.update(updates)
+    rec["updated_at"] = datetime.now(UTC).isoformat()
+    p.write_text(json.dumps(rec, indent=2), encoding="utf-8")
+    return rec
+
+
+def load_job_record(ctx: TenantContext, job_id: str) -> dict:
+    p = _job_path(ctx, job_id)
+    if not p.exists():
+        raise FileNotFoundError(f"Job {job_id!r} not found")
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def _build_qdrant_retriever(ctx: TenantContext) -> Callable[[str], list[dict]] | None:
+    try:
+        from aai.retrieval.hybrid import retrieve
+        from aai.retrieval.qdrant_store import TenantStore
+
+        store = TenantStore()
+        return lambda q: retrieve(store, ctx, "vapt", q, k=4)
+    except Exception:
+        return None
+
+
 def create_run(
     ctx: TenantContext,
     context: dict,
     raw_findings: list[RawFinding],
     stub: bool = False,
     scrub: bool | None = None,
+    use_rag: bool = False,
+    retriever: Callable[[str], list[dict]] | None = None,
+    progress_cb: Callable[[int], None] | None = None,
 ) -> dict:
     s = get_settings()
     do_scrub = s.scrub_evidence_secrets if scrub is None else scrub
     llm = StubLLM() if stub else get_llm()
     lib = FindingLibrary.load()
     extra_terms = context.get("redact_terms")
+    active_retriever = retriever or (_build_qdrant_retriever(ctx) if use_rag else None)
 
     tmp: list[tuple[Finding, list[str]]] = []
-    for raw in raw_findings:
+    for idx, raw in enumerate(raw_findings, start=1):
         if do_scrub:
             raw = scrub_raw_evidence(raw)
-        fields, notes = enrich_finding(raw, lib.match(raw), llm, extra_terms=extra_terms)
+        fields, notes = enrich_finding(
+            raw, lib.match(raw), llm, extra_terms=extra_terms, retriever=active_retriever
+        )
         intel = [ThreatIntel.model_validate(x) for x in lookup_cve_intel(raw.cve)]
         tmp.append((Finding(id="TMP", raw=raw, enriched=fields, intel=intel), notes))
+        if progress_cb is not None:
+            progress_cb(idx)
     tmp.sort(key=lambda t: (SEVERITY_ORDER[t[0].cvss.severity], -t[0].cvss.score, t[0].title))
 
     findings: list[Finding] = []

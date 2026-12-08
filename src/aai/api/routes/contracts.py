@@ -29,8 +29,8 @@ async def review_contract(
     if len(data) > MAX_UPLOAD:
         raise HTTPException(413, "File too large")
     suffix = Path(file.filename or "contract.txt").suffix.lower()
-    if suffix not in {".docx", ".txt", ".md"}:
-        raise HTTPException(415, "Unsupported contract file type (.docx, .txt, .md)")
+    if suffix not in {".docx", ".pdf", ".txt", ".md"}:
+        raise HTTPException(415, "Unsupported contract file type (.docx, .pdf, .txt, .md)")
     tmp = tempfile.NamedTemporaryFile(suffix=suffix, delete=False)
     tmp_path = Path(tmp.name)
     try:

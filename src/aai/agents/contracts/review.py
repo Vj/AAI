@@ -8,6 +8,7 @@ from pathlib import Path
 
 from docx import Document
 
+from aai.agents.contracts.pdf_extract import extract_text_from_pdf
 from aai.agents.contracts.rules import BreachRuleSet, ContractPlaybook
 from aai.core.llm import LLM
 from aai.core.redaction import Redactor
@@ -203,8 +204,13 @@ def evaluate_contract(
 def review_contract_file(path: str | Path, llm: LLM | None = None) -> ContractReviewReport:
     p = Path(path)
     pb = ContractPlaybook.load()
-    if p.suffix.lower() == ".docx":
+    suffix = p.suffix.lower()
+    if suffix == ".docx":
         clauses = extract_clauses_from_docx(p, playbook_keys=pb.clauses.keys(), llm=llm)
+    elif suffix == ".pdf":
+        clauses = extract_clauses_from_text(
+            extract_text_from_pdf(p), playbook_keys=pb.clauses.keys(), llm=llm
+        )
     else:
         clauses = extract_clauses_from_text(
             p.read_text(encoding="utf-8"), playbook_keys=pb.clauses.keys(), llm=llm

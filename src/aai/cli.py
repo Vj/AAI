@@ -17,6 +17,8 @@ compliance_app = typer.Typer(no_args_is_help=True, help="Phase 3: Compliance cro
 cloud_app = typer.Typer(no_args_is_help=True, help="Phase 3: Read-only cloud/IaC ingestion")
 redteam_app = typer.Typer(no_args_is_help=True, help="Phase 4: Red team reporting")
 vciso_app = typer.Typer(no_args_is_help=True, help="Phase 4: vCISO posture & risk register")
+kb_app = typer.Typer(no_args_is_help=True, help="Knowledge base indexing & tenant-scoped RAG search")
+incident_app = typer.Typer(no_args_is_help=True, help="CERT-In 6-hour incident triage & drafter")
 llm_app = typer.Typer(no_args_is_help=True)
 eval_app = typer.Typer(no_args_is_help=True, help="LLM Ops: offline golden-set evaluation & regression gates")
 intel = typer.Typer(no_args_is_help=True)
@@ -28,6 +30,8 @@ app.add_typer(compliance_app, name="compliance")
 app.add_typer(cloud_app, name="cloud")
 app.add_typer(redteam_app, name="redteam")
 app.add_typer(vciso_app, name="vciso")
+app.add_typer(kb_app, name="kb")
+app.add_typer(incident_app, name="incident")
 app.add_typer(llm_app, name="llm")
 app.add_typer(eval_app, name="eval")
 app.add_typer(intel, name="intel")
@@ -135,17 +139,34 @@ def vapt_ingest(scan: Path, no_dedupe: bool = False, correlate: bool = False):
 
 
 @vapt.command("render")
-def vapt_render(report_json: Path, out: Path, force: bool = False):
-    """Render an already-approved Report JSON to .docx."""
+def vapt_render(
+    report_json: Path,
+    out: Path,
+    force: bool = False,
+    pdf: Annotated[bool, typer.Option("--pdf", help="Also convert .docx to PDF via LibreOffice")] = False,
+    logo: Annotated[Path | None, typer.Option("--logo", help="Optional PNG/JPG cover logo")] = None,
+    no_chart: Annotated[bool, typer.Option("--no-chart")] = False,
+):
+    """Render an already-approved Report JSON to .docx (and optionally PDF)."""
+    from aai.rendering.charts import convert_docx_to_pdf
     from aai.rendering.vapt_docx import ReleaseBlocked, render_docx
     from aai.schemas.vapt import Report
 
     try:
-        render_docx(Report.model_validate_json(report_json.read_text(encoding="utf-8")), out, force=force)
+        render_docx(
+            Report.model_validate_json(report_json.read_text(encoding="utf-8")),
+            out,
+            force=force,
+            include_chart=not no_chart,
+            brand_logo=logo,
+        )
     except ReleaseBlocked as e:
         console.print(f"[red]{e}[/red]")
         raise typer.Exit(1) from e
     console.print(f"[green]wrote {out}[/green]")
+    if pdf:
+        pdf_path = convert_docx_to_pdf(out)
+        console.print(f"[green]wrote {pdf_path}[/green]")
 
 
 @vapt.command("export")
@@ -212,12 +233,16 @@ def vapt_run(
     persist: Annotated[
         bool, typer.Option("--persist", help="Persist engagement and findings to Postgres")
     ] = False,
+    rag: Annotated[
+        bool, typer.Option("--rag", help="Ground findings using tenant Qdrant knowledge base")
+    ] = False,
 ):
     """Scan -> enrich -> human review -> report.docx. `engagement` is a JSON with client/engagement/scope."""
     from langgraph.types import Command
 
     from aai.agents.vapt.graph import Deps, build_graph
     from aai.agents.vapt.library import FindingLibrary
+    from aai.agents.vapt.workbench import _build_qdrant_retriever
     from aai.core.llm import StubLLM, get_llm
     from aai.core.tenancy import TenantContext
     from aai.ingestion.router import ingest
@@ -230,6 +255,7 @@ def vapt_run(
         llm=StubLLM() if stub else get_llm(),
         library=FindingLibrary.load(),
         ctx=ctx,
+        retriever=_build_qdrant_retriever(ctx) if rag else None,
         scrub_evidence=not no_scrub,
         persist=persist,
     )
@@ -547,6 +573,61 @@ def vciso_digest(
     else:
         render_vciso_markdown(dig, out)
     console.print(f"[green]wrote {out}[/green] ({dig.board_summary})")
+
+
+@kb_app.command("index")
+def kb_index(
+    target: Path,
+    client_id: Annotated[str, typer.Option("--client-id")],
+    domain: Annotated[str, typer.Option("--domain")] = "vapt",
+    doc_type: Annotated[str, typer.Option("--doc-type")] = "reference",
+):
+    """Index tenant reference documents (.md, .txt, .docx, .pdf, .yaml, .json) into Qdrant."""
+    from aai.core.tenancy import TenantContext
+    from aai.retrieval.indexer import index_path
+    from aai.retrieval.qdrant_store import TenantStore
+
+    ctx = TenantContext(client_id=client_id, actor="cli-kb")
+    n = index_path(TenantStore(), ctx, domain=domain, target=target, doc_type=doc_type)
+    console.print(f"[green]Indexed {n} chunks for {client_id}/{domain}[/green]")
+
+
+@kb_app.command("search")
+def kb_search(
+    query: str,
+    client_id: Annotated[str, typer.Option("--client-id")],
+    domain: Annotated[str, typer.Option("--domain")] = "vapt",
+    k: int = 5,
+):
+    """Search tenant-scoped Qdrant chunks with reranking."""
+    from aai.core.tenancy import TenantContext
+    from aai.retrieval.hybrid import retrieve
+    from aai.retrieval.qdrant_store import TenantStore
+
+    hits = retrieve(TenantStore(), TenantContext(client_id=client_id), domain, query, k=k)
+    console.print_json(data=hits)
+
+
+@incident_app.command("draft")
+def incident_draft(
+    source: Path,
+    client_name: Annotated[str, typer.Option("--client-name")] = "Client",
+    out: Annotated[Path, typer.Option("--out", "-o")] = Path("data/outputs/cert_in_incident.md"),
+):
+    """Draft a CERT-In 6-hour incident notification and 180-day log checklist from log/JSON."""
+    from aai.agents.incident.triage import draft_cert_in_incident, load_incident_file, render_incident_docx
+
+    inp = load_incident_file(source, client_name=client_name)
+    draft = draft_cert_in_incident(inp)
+    if out.suffix.lower() == ".docx":
+        render_incident_docx(draft, out)
+    else:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(draft.markdown_draft, encoding="utf-8")
+    console.print(
+        f"[green]wrote {out}[/green] | Category: {draft.cert_in_category} | "
+        f"6h deadline (UTC): {draft.reporting_deadline.isoformat()}"
+    )
 
 
 if __name__ == "__main__":

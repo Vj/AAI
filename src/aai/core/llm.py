@@ -144,6 +144,9 @@ class LiteLLMClient:
         if s.offline:
             ensure_local_llm_endpoint(s.llm_base_url, allow_lan=s.allow_lan_llm)
         self._telemetry = telemetry
+        self._json_schema_mode = s.llm_json_schema_mode
+        self._cache_enabled = s.llm_cache_enabled
+        self._mem_cache: dict[str, str] = {}
         self._client = OpenAI(base_url=s.llm_base_url, api_key=s.llm_api_key, timeout=s.llm_timeout_s)
         cfg = yaml.safe_load((s.configs_dir / "models.yaml").read_text(encoding="utf-8"))
         self._tiers = cfg["tiers"]
@@ -153,16 +156,46 @@ class LiteLLMClient:
             raise KeyError(f"Unknown tier {tier!r}; defined: {list(self._tiers)}")
         return self._tiers[tier]
 
+    def _cache_key(self, model: str, schema_name: str, system: str, user: str) -> str:
+        blob = f"{model}\0{schema_name}\0{system}\0{user}".encode()
+        return "aai:llm:" + hashlib.sha256(blob).hexdigest()
+
+    def _cache_get(self, key: str) -> str | None:
+        return self._mem_cache.get(key)
+
+    def _cache_set(self, key: str, value: str) -> None:
+        if len(self._mem_cache) > 512:
+            self._mem_cache.clear()
+        self._mem_cache[key] = value
+
     def _raw_chat(
-        self, tier: str, system: str, user: str
+        self,
+        tier: str,
+        system: str,
+        user: str,
+        response_format: dict | None = None,
     ) -> tuple[str, tuple[int | None, int | None, int | None]]:
         t = self._tier(tier)
-        resp = self._client.chat.completions.create(
-            model=t["model"],
-            temperature=t.get("temperature", 0.0),
-            max_tokens=t.get("max_tokens", 2000),
-            messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-        )
+        kwargs: dict = {
+            "model": t["model"],
+            "temperature": t.get("temperature", 0.0),
+            "max_tokens": t.get("max_tokens", 2000),
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        }
+        if response_format is not None:
+            kwargs["response_format"] = response_format
+        try:
+            resp = self._client.chat.completions.create(**kwargs)
+        except Exception as e:
+            if response_format is not None and any(
+                tok in str(e).lower()
+                for tok in ("response_format", "json_schema", "unsupported", "400", "422")
+            ):
+                self._json_schema_mode = False
+                kwargs.pop("response_format", None)
+                resp = self._client.chat.completions.create(**kwargs)
+            else:
+                raise
         usage = getattr(resp, "usage", None)
         toks = (
             (
@@ -222,11 +255,29 @@ class LiteLLMClient:
             f"{system}\n\nRespond with ONE JSON object only, no prose, no markdown fences, "
             f"matching this JSON Schema:\n{schema_json}"
         )
+        cache_key = self._cache_key(t["model"], schema.__name__, sys_full, user)
+        if self._cache_enabled and float(t.get("temperature", 0.0)) == 0.0:
+            cached = self._cache_get(cache_key)
+            if cached is not None:
+                return schema.model_validate_json(cached)
+
+        resp_fmt = (
+            {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": schema.__name__,
+                    "schema": schema.model_json_schema(),
+                    "strict": True,
+                },
+            }
+            if self._json_schema_mode
+            else None
+        )
         prompt, last_err = user, ""
         pt_sum, ct_sum, tt_sum = 0, 0, 0
         saw_usage = False
         for attempt in range(retries + 1):
-            raw, (pt, ct, tt) = self._raw_chat(tier, sys_full, prompt)
+            raw, (pt, ct, tt) = self._raw_chat(tier, sys_full, prompt, response_format=resp_fmt)
             if tt is not None:
                 saw_usage = True
                 pt_sum += pt or 0
@@ -234,6 +285,8 @@ class LiteLLMClient:
                 tt_sum += tt or 0
             try:
                 parsed = schema.model_validate_json(_extract_json(raw))
+                if self._cache_enabled and float(t.get("temperature", 0.0)) == 0.0:
+                    self._cache_set(cache_key, parsed.model_dump_json())
                 if self._telemetry:
                     record_llm_call(
                         LLMCallRecord(
