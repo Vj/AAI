@@ -1,0 +1,9 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    { "name": "aai: llm ping", "type": "debugpy", "request": "launch", "module": "aai.cli", "args": ["llm", "ping"], "envFile": "${workspaceFolder}/.env", "justMyCode": true },
+    { "name": "aai: vapt ingest (fixture)", "type": "debugpy", "request": "launch", "module": "aai.cli", "args": ["vapt", "ingest", "tests/fixtures/burp_sample.xml"], "envFile": "${workspaceFolder}/.env" },
+    { "name": "API (uvicorn)", "type": "debugpy", "request": "launch", "module": "uvicorn", "args": ["aai.api.main:app", "--reload", "--port", "8000"], "envFile": "${workspaceFolder}/.env" },
+    { "name": "pytest: current file", "type": "debugpy", "request": "launch", "module": "pytest", "args": ["${file}", "-x", "-q"] }
+  ]
+}
