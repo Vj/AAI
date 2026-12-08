@@ -1,4 +1,5 @@
 """aai command line. Try:  aai llm ping | aai vapt ingest scan.xml | aai vapt run scan.xml -e engagement.json --stub"""
+
 from __future__ import annotations
 
 import json
@@ -10,13 +11,25 @@ from rich.console import Console
 from rich.table import Table
 
 app = typer.Typer(no_args_is_help=True, help="Staarken AAI")
-vapt = typer.Typer(no_args_is_help=True, help="VAPT report pipeline")
+vapt = typer.Typer(no_args_is_help=True, help="Phase 1: VAPT report pipeline")
+contracts_app = typer.Typer(no_args_is_help=True, help="Phase 2: Contract review & redlines")
+compliance_app = typer.Typer(no_args_is_help=True, help="Phase 3: Compliance crosswalk")
+cloud_app = typer.Typer(no_args_is_help=True, help="Phase 3: Read-only cloud/IaC ingestion")
+redteam_app = typer.Typer(no_args_is_help=True, help="Phase 4: Red team reporting")
+vciso_app = typer.Typer(no_args_is_help=True, help="Phase 4: vCISO posture & risk register")
 llm_app = typer.Typer(no_args_is_help=True)
+eval_app = typer.Typer(no_args_is_help=True, help="LLM Ops: offline golden-set evaluation & regression gates")
 intel = typer.Typer(no_args_is_help=True)
 audit = typer.Typer(no_args_is_help=True)
 client_app = typer.Typer(no_args_is_help=True, help="Client lifecycle utilities")
 app.add_typer(vapt, name="vapt")
+app.add_typer(contracts_app, name="contracts")
+app.add_typer(compliance_app, name="compliance")
+app.add_typer(cloud_app, name="cloud")
+app.add_typer(redteam_app, name="redteam")
+app.add_typer(vciso_app, name="vciso")
 app.add_typer(llm_app, name="llm")
+app.add_typer(eval_app, name="eval")
 app.add_typer(intel, name="intel")
 app.add_typer(audit, name="audit")
 app.add_typer(client_app, name="client")
@@ -27,13 +40,93 @@ console = Console()
 def llm_ping(tier: str = "fast"):
     """Smoke-test the LiteLLM proxy -> Ollama chain."""
     from aai.core.llm import get_llm
+
     console.print(get_llm().chat(tier, "Reply with the single word OK.", "ping"))
+
+
+@llm_app.command("governance")
+def llm_governance():
+    """Verify offline air-gap posture, model tiers, rule checksums, and LLM telemetry."""
+    from aai.core.governance import (
+        collect_model_inventory,
+        collect_rule_manifest,
+        verify_airgap_compliance,
+    )
+    from aai.core.llm import summarize_llm_telemetry
+
+    airgap = verify_airgap_compliance()
+    inv = collect_model_inventory()
+    rules = collect_rule_manifest()
+    telem = summarize_llm_telemetry()
+
+    status = "[green]COMPLIANT[/green]" if airgap["compliant"] else "[red]NON-COMPLIANT[/red]"
+    console.print(
+        f"Air-gap posture: {status} (endpoint: {airgap['llm_base_url']} [{airgap['llm_endpoint_reason']}])"
+    )
+    for issue in airgap["issues"]:
+        console.print(f"  [yellow]- {issue}[/yellow]")
+
+    t = Table("Tier", "Backend Model", "API Base", "Temp")
+    for tier in inv["tiers"]:
+        t.add_row(
+            tier["tier"],
+            str(tier.get("backend_model") or ""),
+            str(tier.get("api_base") or ""),
+            str(tier.get("temperature")),
+        )
+    console.print(t)
+    console.print(
+        f"Rules tracked: {len(rules['rules'])} | Prompts tracked: {len(rules['prompts'])} | Unverified legal: {len(rules['unverified_legal_rules'])}"
+    )
+    console.print(
+        f"Telemetry calls: {telem['total_calls']} (failures={telem['failure_count']}, retries={telem['retry_total']}, p95={telem['p95_latency_ms']}ms)"
+    )
+    if not airgap["compliant"]:
+        raise typer.Exit(1)
+
+
+@eval_app.command("run")
+def eval_run(
+    live: Annotated[
+        bool, typer.Option("--live", help="Run against local LiteLLM/Ollama instead of StubLLM")
+    ] = False,
+    tag: Annotated[str, typer.Option("--tag", help="Model tag for eval provenance")] = "",
+    compare: Annotated[
+        Path | None, typer.Option("--compare", help="Baseline eval JSON/JSONL to gate against")
+    ] = None,
+):
+    """Run golden-set evaluation and optionally check for regressions against a baseline run."""
+    from aai.core.eval_ops import compare_eval_runs, run_golden_suite
+
+    rep, path = run_golden_suite(live=live, tag=tag)
+    for r in rep["results"]:
+        console.print(("[green]PASS[/green] " if r["pass"] else "[red]FAIL[/red] ") + r["case"])
+    console.print(f"{rep['passed']}/{rep['total']} passed -> {path}")
+    ok = rep["passed"] == rep["total"]
+    if compare is not None:
+        cmp_res = compare_eval_runs(compare, path)
+        console.print(
+            f"Regression gate: gate_passed={cmp_res['gate_passed']} regressions={cmp_res['regressions']}"
+        )
+        ok = ok and cmp_res["gate_passed"]
+    raise typer.Exit(0 if ok else 1)
+
+
+@eval_app.command("compare")
+def eval_compare(baseline: Path, candidate: Path):
+    """Compare two saved eval runs for regressions."""
+    from aai.core.eval_ops import compare_eval_runs
+
+    res = compare_eval_runs(baseline, candidate)
+    console.print_json(data=res)
+    raise typer.Exit(0 if res["gate_passed"] else 1)
 
 
 @vapt.command("ingest")
 def vapt_ingest(scan: Path, no_dedupe: bool = False, correlate: bool = False):
     """Parse a scan file (Burp XML / SARIF / Nessus / Nmap / ZAP / APK) and show normalised findings."""
     from aai.ingestion.router import ingest
+
     found = ingest(scan, do_dedupe=not no_dedupe, correlate=correlate)
     t = Table("Title", "CWE", "Tool sev.", "Assets")
     for f in found:
@@ -46,12 +139,61 @@ def vapt_render(report_json: Path, out: Path, force: bool = False):
     """Render an already-approved Report JSON to .docx."""
     from aai.rendering.vapt_docx import ReleaseBlocked, render_docx
     from aai.schemas.vapt import Report
+
     try:
         render_docx(Report.model_validate_json(report_json.read_text(encoding="utf-8")), out, force=force)
     except ReleaseBlocked as e:
         console.print(f"[red]{e}[/red]")
         raise typer.Exit(1) from e
     console.print(f"[green]wrote {out}[/green]")
+
+
+@vapt.command("export")
+def vapt_export(report_json: Path, csv_out: Path = Path("data/outputs/findings.csv")):
+    """Export findings register CSV from a Report JSON."""
+    from aai.rendering.vapt_exports import export_findings_csv
+    from aai.schemas.vapt import Report
+
+    report = Report.model_validate_json(report_json.read_text(encoding="utf-8"))
+    export_findings_csv(report, csv_out)
+    console.print(f"[green]wrote {csv_out}[/green]")
+
+
+@vapt.command("corrections")
+def vapt_corrections(
+    client_id: Annotated[str, typer.Option("--client-id")],
+    persist_db: Annotated[bool, typer.Option("--postgres")] = False,
+):
+    """Summarize consultant edits logged for a client."""
+    from aai.agents.vapt.flywheel import summarize_corrections
+    from aai.core.tenancy import TenantContext
+
+    console.print_json(data=summarize_corrections(TenantContext(client_id=client_id), persist_db=persist_db))
+
+
+@vapt.command("promote")
+def vapt_promote(
+    engagement_id: str,
+    finding_id: str,
+    client_id: Annotated[str, typer.Option("--client-id")],
+    slug: Annotated[str, typer.Option("--slug", help="Finding library slug, e.g. broken-auth")] = "",
+    golden_out: Annotated[
+        Path | None, typer.Option("--golden-out", help="Export anonymized golden test JSON")
+    ] = None,
+):
+    """Promote an approved finding into data/finding_library/ or an anonymized golden test JSON."""
+    from aai.agents.vapt.flywheel import export_to_golden_case, promote_to_library
+    from aai.core.tenancy import TenantContext
+
+    ctx = TenantContext(client_id=client_id, actor="cli-promote", role="reviewer")
+    if slug:
+        p = promote_to_library(ctx, engagement_id, finding_id, slug)
+        console.print(f"[green]promoted library entry: {p}[/green]")
+    if golden_out is not None:
+        gp = export_to_golden_case(ctx, engagement_id, finding_id, golden_out)
+        console.print(f"[green]exported golden case: {gp}[/green]")
+    if not slug and golden_out is None:
+        raise typer.Exit("Specify --slug and/or --golden-out")
 
 
 @vapt.command("run")
@@ -61,9 +203,15 @@ def vapt_run(
     client_id: Annotated[str, typer.Option("", "--client-id")] = "",
     out: Path = Path("data/outputs/report.docx"),
     stub: Annotated[bool, typer.Option(help="Use offline StubLLM (no model)")] = False,
-    correlate: Annotated[bool, typer.Option("--correlate", help="Correlate overlapping findings across tools")] = False,
-    no_scrub: Annotated[bool, typer.Option("--no-scrub", help="Keep raw secrets inside evidence (not recommended)")] = False,
-    persist: Annotated[bool, typer.Option("--persist", help="Persist engagement and findings to Postgres")] = False,
+    correlate: Annotated[
+        bool, typer.Option("--correlate", help="Correlate overlapping findings across tools")
+    ] = False,
+    no_scrub: Annotated[
+        bool, typer.Option("--no-scrub", help="Keep raw secrets inside evidence (not recommended)")
+    ] = False,
+    persist: Annotated[
+        bool, typer.Option("--persist", help="Persist engagement and findings to Postgres")
+    ] = False,
 ):
     """Scan -> enrich -> human review -> report.docx. `engagement` is a JSON with client/engagement/scope."""
     from langgraph.types import Command
@@ -97,11 +245,16 @@ def vapt_run(
     payload = intr[0].value
     t = Table("ID", "Severity", "Title", "Needs review", "Notes")
     for f in payload["findings"]:
-        t.add_row(f["id"], f["severity"], f["title"], "YES" if f["needs_review"] else "", "; ".join(f["notes"]))
+        t.add_row(
+            f["id"], f["severity"], f["title"], "YES" if f["needs_review"] else "", "; ".join(f["notes"])
+        )
     console.print(t)
     reviewer = typer.prompt("Reviewer name")
-    approved = [f["id"] for f in payload["findings"]
-                if typer.confirm(f"Approve {f['id']} ({f['severity']}): {f['title']}?", default=not f["needs_review"])]
+    approved = [
+        f["id"]
+        for f in payload["findings"]
+        if typer.confirm(f"Approve {f['id']} ({f['severity']}): {f['title']}?", default=not f["needs_review"])
+    ]
     res = graph.invoke(Command(resume={"reviewer": reviewer, "approved_ids": approved}), cfg)
     report = Report.model_validate(res["report"])
     Path(out.parent).mkdir(parents=True, exist_ok=True)
@@ -172,9 +325,12 @@ def vapt_retest(
 
 
 @intel.command("kev-refresh")
-def kev_refresh(online: Annotated[bool, typer.Option("--online", help="Allow outbound HTTPS on staging host")] = False):
+def kev_refresh(
+    online: Annotated[bool, typer.Option("--online", help="Allow outbound HTTPS on staging host")] = False,
+):
     """Download the CISA KEV catalogue to data/intel/ (requires --online when AAI_OFFLINE=true)."""
     from aai.scoring.intel import refresh_kev
+
     try:
         console.print(f"KEV entries: {refresh_kev(force_online=online)}")
     except RuntimeError as e:
@@ -186,6 +342,7 @@ def kev_refresh(online: Annotated[bool, typer.Option("--online", help="Allow out
 def intel_import(path: Path):
     """Import offline KEV JSON, EPSS CSV/JSON, or a .zip/.tar.gz intel bundle."""
     from aai.scoring.intel import import_bundle, import_epss_file, import_kev_file
+
     lname = path.name.lower()
     if path.is_dir() or lname.endswith((".zip", ".tar.gz", ".tgz")):
         res = import_bundle(path)
@@ -203,6 +360,7 @@ def intel_import(path: Path):
 def intel_lookup(cve: str):
     """Check a CVE against the local offline KEV + EPSS cache."""
     from aai.scoring.intel import lookup_cve_intel
+
     console.print_json(data=lookup_cve_intel([cve])[0])
 
 
@@ -232,10 +390,40 @@ def audit_export(
     console.print(f"Exported {bundle['event_count']} events to {out} (chain: {status})")
 
 
+@audit.command("governance-pack")
+def audit_governance_pack(
+    client_id: str,
+    out: Path = Path("data/outputs/governance_pack.json"),
+    postgres: Annotated[bool, typer.Option("--postgres")] = False,
+):
+    """Export an Audit & Zero-Egress Governance Evidence Pack JSON."""
+    from aai.core.governance import build_governance_evidence_pack
+    from aai.core.tenancy import TenantContext
+
+    pack = build_governance_evidence_pack(
+        TenantContext(client_id=client_id), out_path=out, use_postgres=postgres
+    )
+    console.print(
+        f"[green]wrote {out}[/green] (airgap_compliant={pack['airgap_status']['compliant']}, "
+        f"chain_intact={pack['audit_chain']['chain_intact']}, sha256={pack['pack_sha256'][:12]})"
+    )
+
+
+@audit.command("sync-rules")
+def audit_sync_rules():
+    """Sync local YAML rule versions and SHA-256 checksums into Postgres rule_versions."""
+    from aai.core.governance import sync_rule_versions_db
+
+    rows = sync_rule_versions_db()
+    console.print(f"[green]Synced {len(rows)} rule sets to Postgres[/green]")
+
+
 @client_app.command("purge")
 def client_purge(
     client_id: str,
-    yes: Annotated[bool, typer.Option("--yes", help="Confirm permanent deletion of client uploads/outputs")] = False,
+    yes: Annotated[
+        bool, typer.Option("--yes", help="Confirm permanent deletion of client uploads/outputs")
+    ] = False,
 ):
     """Purge client upload/output directories under data/ and log a destruction event."""
     import shutil
@@ -256,6 +444,109 @@ def client_purge(
             removed.append(str(target))
     log_event(ctx, "client.purge", resource=client_id, detail={"removed_dirs": removed})
     console.print(f"[green]Purged {len(removed)} directories for {client_id}[/green]")
+
+
+@contracts_app.command("review")
+def contracts_review(
+    contract: Path,
+    out: Annotated[Path | None, typer.Option("--out", "-o", help="Write tracked-change .docx")] = None,
+    allow_unverified: Annotated[bool, typer.Option("--allow-unverified")] = False,
+):
+    """Evaluate a contract (.docx / .txt) against the playbook and optionally write a redlined .docx."""
+    from aai.agents.contracts.review import review_contract_file
+    from aai.rendering.redline import ContractReleaseBlocked, apply_redlines
+
+    report = review_contract_file(contract)
+    t = Table("Risk", "Clause", "Rule", "Finding")
+    for d in report.deviations:
+        t.add_row(d.risk.value, d.clause.clause_type, d.rule_ref, d.finding)
+    console.print(t)
+    console.print(report.summary)
+    if report.legal_blockers:
+        console.print("[yellow]Legal verification blockers:[/yellow] " + "; ".join(report.legal_blockers))
+    if out is not None and contract.suffix.lower() == ".docx":
+        try:
+            apply_redlines(contract, report, out, allow_unverified=allow_unverified)
+            console.print(f"[green]wrote {out}[/green]")
+        except ContractReleaseBlocked as e:
+            console.print(f"[red]{e}[/red]")
+            raise typer.Exit(1) from e
+
+
+@cloud_app.command("ingest")
+def cloud_ingest(scan: Path):
+    """Parse an offline Prowler / ScoutSuite / Trivy / SARIF cloud scan."""
+    from aai.agents.cloud.parsers import parse_cloud_scan
+
+    found = parse_cloud_scan(scan)
+    t = Table("Title", "Severity", "Assets", "ID")
+    for f in found:
+        t.add_row(f.title, f.tool_severity or "", str(len(f.assets)), f.source_id or "")
+    console.print(t)
+
+
+@compliance_app.command("assess")
+def compliance_assess(
+    evidence_json: Path,
+    client_id: Annotated[str, typer.Option("--client-id")] = "default",
+    cloud: Annotated[Path | None, typer.Option("--cloud", help="Optional offline cloud scan JSON")] = None,
+    out: Annotated[Path, typer.Option("--out", "-o")] = Path("data/outputs/compliance_crosswalk.xlsx"),
+):
+    """Assess evidence items (+ optional cloud scan) across ISO 27001, SOC 2, DPDP, CERT-In -> .xlsx."""
+    from aai.agents.cloud.parsers import parse_cloud_scan
+    from aai.agents.compliance.crosswalk import assess_compliance
+    from aai.rendering.xlsx import render_compliance_xlsx
+    from aai.schemas.compliance import EvidenceItem
+
+    raw_ev = json.loads(evidence_json.read_text(encoding="utf-8"))
+    items = [EvidenceItem.model_validate(x) for x in raw_ev]
+    findings = parse_cloud_scan(cloud) if cloud else None
+    res = assess_compliance(items, client_id=client_id, findings=findings)
+    render_compliance_xlsx(res, out)
+    t = Table("Framework", "Covered", "Total", "Coverage %")
+    for fw in res.frameworks:
+        t.add_row(fw.framework, str(fw.covered_controls), str(fw.total_controls), str(fw.coverage_pct))
+    console.print(t)
+    console.print(f"[green]wrote {out}[/green]")
+
+
+@redteam_app.command("report")
+def redteam_report(
+    ops_log: Path,
+    out: Annotated[Path, typer.Option("--out", "-o")] = Path("data/outputs/redteam_report.md"),
+):
+    """Generate a report-only Red Team MITRE ATT&CK & detection-gap report (.md or .docx)."""
+    from aai.agents.redteam.report import (
+        build_redteam_report,
+        load_redteam_file,
+        render_redteam_docx,
+        render_redteam_markdown,
+    )
+
+    rep = build_redteam_report(load_redteam_file(ops_log))
+    if out.suffix.lower() == ".docx":
+        render_redteam_docx(rep, out)
+    else:
+        render_redteam_markdown(rep, out)
+    console.print(f"[green]wrote {out}[/green] (detection rate: {rep.metrics.detection_rate_pct}%)")
+
+
+@vciso_app.command("digest")
+def vciso_digest(
+    reports_dir: Path,
+    client_id: Annotated[str, typer.Option("--client-id")] = "default",
+    out: Annotated[Path, typer.Option("--out", "-o")] = Path("data/outputs/vciso_digest.md"),
+):
+    """Aggregate VAPT report JSONs into a vCISO SLA & Risk Register digest (.md or .json)."""
+    from aai.agents.vciso.workflows import build_vciso_digest, load_reports_from_dir, render_vciso_markdown
+
+    dig = build_vciso_digest(load_reports_from_dir(reports_dir), client_id=client_id)
+    if out.suffix.lower() == ".json":
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(dig.model_dump_json(indent=2), encoding="utf-8")
+    else:
+        render_vciso_markdown(dig, out)
+    console.print(f"[green]wrote {out}[/green] ({dig.board_summary})")
 
 
 if __name__ == "__main__":

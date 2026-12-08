@@ -1,4 +1,5 @@
 """Nessus (.nessus v2 XML) -> RawFinding. Informational plugins (severity 0) are skipped."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -34,12 +35,18 @@ def parse_nessus(path: str | Path) -> list[RawFinding]:
             port, proto, svc = item.get("port", "0"), item.get("protocol", ""), item.get("svc_name", "")
             detail = (f"{port}/{proto} {svc}").strip() if port != "0" else (svc or None)
             output = _t(item, "plugin_output")
-            out.append(RawFinding(
-                source_tool=SourceTool.NESSUS, source_id=item.get("pluginID"),
-                title=item.get("pluginName") or "Nessus finding",
-                assets=[Asset(identifier=name, asset_type=AssetType.NETWORK, detail=detail)],
-                cve=cves, cwe=cwes, owasp=owasp_for_cwes(cwes), tool_severity=sev,
-                description_raw=strip_html(_t(item, "description")) or None,
-                evidence=[Evidence(caption="Plugin output", output=truncate(output))] if output else [],
-            ))
+            out.append(
+                RawFinding(
+                    source_tool=SourceTool.NESSUS,
+                    source_id=item.get("pluginID"),
+                    title=item.get("pluginName") or "Nessus finding",
+                    assets=[Asset(identifier=name, asset_type=AssetType.NETWORK, detail=detail)],
+                    cve=cves,
+                    cwe=cwes,
+                    owasp=owasp_for_cwes(cwes),
+                    tool_severity=sev,
+                    description_raw=strip_html(_t(item, "description")) or None,
+                    evidence=[Evidence(caption="Plugin output", output=truncate(output))] if output else [],
+                )
+            )
     return out

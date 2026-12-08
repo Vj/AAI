@@ -1,14 +1,14 @@
-# AAI architecture (Phase 1: VAPT)
+# AAI architecture (Phases 1–4)
 
-```
-scan file -> ingestion (defusedxml, dedupe) -> [per finding]
-   redact -> wrap untrusted -> LLM (schema-validated) -> restore -> deterministic guards
-   -> CVSS by code -> sort + IDs -> HUMAN REVIEW GATE -> exec summary (stats only) -> Report -> docxtpl -> .docx
-```
+- **Phase 1 (VAPT):** `scan -> ingestion (defusedxml, dedupe, cross-tool correlation) -> scrub secrets -> redact -> wrap untrusted -> LLM (EnrichedFields) -> restore -> deterministic guards + KEV/EPSS -> CVSS -> HUMAN REVIEW GATE (CLI / Workbench UI + corrections) -> ExecutiveSummary -> Report -> docxtpl / CSV`
+- **Phase 2 (Contracts):** `DOCX/text -> clause classification -> deterministic playbook + breach_notification.yaml checks -> needs_legal_verification gate -> tracked OOXML redlines + Word comments`
+- **Phase 3 (Compliance & Cloud):** `EvidenceItem + offline Prowler/ScoutSuite/Trivy findings -> controls.yaml crosswalk (ISO 27001:2022, SOC 2, DPDP, CERT-In) -> multi-sheet .xlsx`
+- **Phase 4 (Red Team & vCISO):** `report-only MITRE ATT&CK timelines, MTTD metrics & Mermaid attack paths; cross-engagement vCISO SLA risk registers & scheduled digests`
+- **LLM Ops & Governance:** `offline egress guard (loopback/LAN only) -> privacy-safe telemetry (prompt hashes, tokens, retries) -> model/rule/prompt SHA-256 manifest -> golden regression gate -> corrections-to-library flywheel -> tamper-verified Governance Evidence Pack`
 
 Principles
-1. LLM authors text only. Code computes scores, severities, counts, ordering, release gates.
-2. Untrusted data (scans, uploads) is redacted, wrapped, and never given tools.
+1. LLM authors text only. Code computes scores, severities, counts, SLA status, and release gates.
+2. Untrusted data (scans, uploads) is scrubbed, redacted, wrapped, and never given tools.
 3. Tenant isolation is enforced in three places: Qdrant filter, Postgres RLS, and TenantContext.require().
-4. Rules (deadlines, playbooks) live in versioned YAML, marked needs_legal_verification until a person signs off.
-5. Nothing ships without reviewer approval (Report.release_blockers()).
+4. Rules (deadlines, playbooks) live in versioned YAML, marked `needs_legal_verification` until signed off.
+5. Nothing ships without reviewer approval (`Report.release_blockers()` + 4-eyes check). Offline by default (`AAI_OFFLINE=true`).

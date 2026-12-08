@@ -2,6 +2,7 @@
 Tenant-isolated hybrid store (dense + BM25 sparse, RRF fusion). Needs extras: pip install -e ".[retrieval]".
 Every read goes through qdrant_tenant_filter(); there is no unfiltered search method by design.
 """
+
 from __future__ import annotations
 
 import os
@@ -12,7 +13,7 @@ from aai.core.config import get_settings
 from aai.core.tenancy import TenantContext, qdrant_tenant_filter
 
 COLLECTION = "aai_chunks"
-DENSE_MODEL = "BAAI/bge-small-en-v1.5"   # runs on CPU; 384 dims
+DENSE_MODEL = "BAAI/bge-small-en-v1.5"  # runs on CPU; 384 dims
 DENSE_DIM = 384
 
 
@@ -51,8 +52,9 @@ class TenantStore:
             sparse_vectors_config={"bm25": m.SparseVectorParams(modifier=m.Modifier.IDF)},
         )
         # client_id is the tenant key: Qdrant co-locates a tenant's data for fast, isolated reads
-        self.q.create_payload_index(COLLECTION, "client_id",
-                                    m.KeywordIndexParams(type="keyword", is_tenant=True))
+        self.q.create_payload_index(
+            COLLECTION, "client_id", m.KeywordIndexParams(type="keyword", is_tenant=True)
+        )
         self.q.create_payload_index(COLLECTION, "domain", m.KeywordIndexParams(type="keyword"))
         self.q.create_payload_index(COLLECTION, "doc_type", m.KeywordIndexParams(type="keyword"))
 
@@ -66,10 +68,19 @@ class TenantStore:
         points = [
             m.PointStruct(
                 id=str(uuid.uuid4()),
-                vector={"dense": d.tolist(),
-                        "bm25": m.SparseVector(indices=s.indices.tolist(), values=s.values.tolist())},
-                payload={"client_id": ctx.client_id, "domain": c.domain, "doc_type": c.doc_type,
-                         "section": c.section, "is_mandatory": c.is_mandatory, "text": c.text, **c.extra},
+                vector={
+                    "dense": d.tolist(),
+                    "bm25": m.SparseVector(indices=s.indices.tolist(), values=s.values.tolist()),
+                },
+                payload={
+                    "client_id": ctx.client_id,
+                    "domain": c.domain,
+                    "doc_type": c.doc_type,
+                    "section": c.section,
+                    "is_mandatory": c.is_mandatory,
+                    "text": c.text,
+                    **c.extra,
+                },
             )
             for c, d, s in zip(chunks, dense, sparse, strict=True)
         ]
@@ -79,17 +90,22 @@ class TenantStore:
     def search(self, ctx: TenantContext, domain: str, query: str, limit: int = 20) -> list[dict]:
         from qdrant_client.http import models as m
 
-        flt = qdrant_tenant_filter(ctx, domain)   # raises if client_id / domain missing
+        flt = qdrant_tenant_filter(ctx, domain)  # raises if client_id / domain missing
         d = next(iter(self._dense.embed([query]))).tolist()
         s = next(iter(self._sparse.embed([query])))
         res = self.q.query_points(
             COLLECTION,
             prefetch=[
                 m.Prefetch(query=d, using="dense", filter=flt, limit=limit * 2),
-                m.Prefetch(query=m.SparseVector(indices=s.indices.tolist(), values=s.values.tolist()),
-                           using="bm25", filter=flt, limit=limit * 2),
+                m.Prefetch(
+                    query=m.SparseVector(indices=s.indices.tolist(), values=s.values.tolist()),
+                    using="bm25",
+                    filter=flt,
+                    limit=limit * 2,
+                ),
             ],
             query=m.FusionQuery(fusion=m.Fusion.RRF),
-            limit=limit, with_payload=True,
+            limit=limit,
+            with_payload=True,
         )
         return [{"id": str(p.id), "score": p.score, **p.payload} for p in res.points]

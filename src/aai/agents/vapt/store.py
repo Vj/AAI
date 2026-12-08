@@ -1,4 +1,5 @@
 """Postgres repository helpers for VAPT engagements, findings, human corrections, and rule checksums."""
+
 from __future__ import annotations
 
 import hashlib

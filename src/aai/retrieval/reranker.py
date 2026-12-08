@@ -1,4 +1,5 @@
 """Cross-encoder reranker on CPU (keeps the GPU free for the LLM). Needs the `retrieval` extra."""
+
 from __future__ import annotations
 
 import os
@@ -6,7 +7,7 @@ from functools import lru_cache
 
 from aai.core.config import get_settings
 
-MODEL = "BAAI/bge-reranker-base"   # check fastembed's supported list; swap freely
+MODEL = "BAAI/bge-reranker-base"  # check fastembed's supported list; swap freely
 
 
 @lru_cache
@@ -16,6 +17,7 @@ def _encoder():
         os.environ.setdefault("HF_HUB_OFFLINE", "1")
         os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
     from fastembed.rerank.cross_encoder import TextCrossEncoder
+
     return TextCrossEncoder(model_name=MODEL, cache_dir=str(s.effective_fastembed_cache()))
 
 

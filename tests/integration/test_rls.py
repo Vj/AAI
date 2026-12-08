@@ -1,4 +1,5 @@
 """Needs `make up` (Postgres running). Proves row-level security isolates tenants at the DB layer."""
+
 import os
 
 import pytest
@@ -31,7 +32,9 @@ def test_tenant_cannot_see_other_tenant(admin):
         admin.execute("INSERT INTO clients VALUES (%s,%s) ON CONFLICT DO NOTHING", (cid, cid))
     a, b = TenantContext("rls-a"), TenantContext("rls-b")
     with tenant_conn(a) as c:
-        c.execute("INSERT INTO engagements (engagement_id, client_id, title, test_type) VALUES ('RLS-1','rls-a','t','web')")
+        c.execute(
+            "INSERT INTO engagements (engagement_id, client_id, title, test_type) VALUES ('RLS-1','rls-a','t','web')"
+        )
     with tenant_conn(b) as c:
         assert c.execute("SELECT count(*) FROM engagements WHERE engagement_id='RLS-1'").fetchone()[0] == 0
     with tenant_conn(a) as c:
@@ -42,5 +45,6 @@ def test_missing_tenant_setting_returns_nothing(admin):
     import psycopg as pg
 
     from aai.core.config import get_settings
+
     with pg.connect(get_settings().database_url) as c:
-        assert c.execute("SELECT count(*) FROM engagements").fetchone()[0] == 0   # fails closed
+        assert c.execute("SELECT count(*) FROM engagements").fetchone()[0] == 0  # fails closed

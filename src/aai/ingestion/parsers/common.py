@@ -1,4 +1,5 @@
 """Helpers shared by all scanner adapters."""
+
 from __future__ import annotations
 
 import html
@@ -7,7 +8,7 @@ from pathlib import Path
 
 from aai.ingestion.mappings import owasp_for
 
-MAX_SCAN_BYTES = 200 * 1024 * 1024   # refuse absurdly large uploads
+MAX_SCAN_BYTES = 200 * 1024 * 1024  # refuse absurdly large uploads
 MAX_EVIDENCE_CHARS = 4000
 
 
@@ -35,5 +36,7 @@ def truncate(text: str | None, limit: int = MAX_EVIDENCE_CHARS) -> str | None:
 
 
 def find_cwes(text: str | None) -> list[str]:
-    return sorted({f"CWE-{m}" for m in re.findall(r"CWE[-:\s]?(\d{1,5})", text or "", flags=re.I)},
-                  key=lambda c: int(c[4:]))
+    return sorted(
+        {f"CWE-{m}" for m in re.findall(r"CWE[-:\s]?(\d{1,5})", text or "", flags=re.I)},
+        key=lambda c: int(c[4:]),
+    )

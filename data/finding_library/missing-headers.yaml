@@ -1,0 +1,17 @@
+id: LIB-HEADERS-001
+title: Missing Security Headers
+cwe: ["CWE-693", "CWE-1021"]
+match_titles: ["missing security header", "content-security-policy", "x-frame-options", "clickjacking", "strict-transport-security"]
+owasp: "A05:2021 Security Misconfiguration"
+default_cvss_vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:N"
+description: >-
+  HTTP responses omit defensive security headers such as Content-Security-Policy, Strict-Transport-Security,
+  X-Content-Type-Options, or frame-ancestor restrictions.
+business_impact: >-
+  Missing browser hardening controls increase the exploitability of clickjacking, MIME-sniffing, and
+  cross-site scripting attacks against end users.
+remediation: >-
+  Configure the web server or reverse proxy to emit Strict-Transport-Security, X-Content-Type-Options: nosniff,
+  Referrer-Policy, and a restrictive Content-Security-Policy including frame-ancestors.
+references:
+  - {label: "OWASP HTTP Headers Cheat Sheet", url: "https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html"}

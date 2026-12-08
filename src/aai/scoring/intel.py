@@ -3,6 +3,7 @@ Local vulnerability-intel cache: CISA KEV + FIRST EPSS.
 Designed for offline/air-gapped operation: bulk-import signed intel files via `import_bundle()`
 or `import_kev_file()` / `import_epss_file()`. Outbound calls are blocked when `AAI_OFFLINE=true`.
 """
+
 from __future__ import annotations
 
 import csv
@@ -214,11 +215,13 @@ def lookup_cve_intel(cves: list[str] | None, allow_online: bool = False) -> list
     out: list[dict] = []
     for cve in sorted({c.upper() for c in (cves or [])}):
         k = kev_entry(cve)
-        out.append({
-            "cve": cve,
-            "in_kev": k is not None,
-            "epss": epss(cve, allow_online=allow_online),
-            "known_ransomware_use": k.get("knownRansomwareCampaignUse") if k else None,
-            "kev_due_date": k.get("dueDate") if k else None,
-        })
+        out.append(
+            {
+                "cve": cve,
+                "in_kev": k is not None,
+                "epss": epss(cve, allow_online=allow_online),
+                "known_ransomware_use": k.get("knownRansomwareCampaignUse") if k else None,
+                "kev_due_date": k.get("dueDate") if k else None,
+            }
+        )
     return out

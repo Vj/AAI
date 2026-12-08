@@ -3,6 +3,7 @@ Append-only, hash-chained audit trail. Each row's hash covers the previous hash,
 so any edit or deletion in the middle is detectable with verify().
 Default sink is a JSONL file (works offline); PostgresSink writes to audit_log under RLS.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -43,7 +44,9 @@ class JsonlSink:
     def read_events(self) -> list[dict]:
         if not self.path.exists():
             return []
-        return [json.loads(line) for line in self.path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        return [
+            json.loads(line) for line in self.path.read_text(encoding="utf-8").splitlines() if line.strip()
+        ]
 
 
 class PostgresSink:
@@ -115,16 +118,18 @@ class PostgresSink:
         for ts, client_id, actor, action, resource, detail, prev_hash, row_hash in rows:
             ts_str = ts.astimezone(UTC).isoformat() if hasattr(ts, "astimezone") else str(ts)
             det = json.loads(detail) if isinstance(detail, str) else detail
-            events.append({
-                "ts": ts_str,
-                "client_id": client_id,
-                "actor": actor,
-                "action": action,
-                "resource": resource or "",
-                "detail": det,
-                "prev_hash": prev_hash,
-                "row_hash": row_hash,
-            })
+            events.append(
+                {
+                    "ts": ts_str,
+                    "client_id": client_id,
+                    "actor": actor,
+                    "action": action,
+                    "resource": resource or "",
+                    "detail": det,
+                    "prev_hash": prev_hash,
+                    "row_hash": row_hash,
+                }
+            )
         return events
 
 
@@ -135,8 +140,13 @@ def get_audit_sink(ctx: TenantContext) -> AuditSink:
     return JsonlSink()
 
 
-def log_event(ctx: TenantContext, action: str, resource: str = "", detail: dict | None = None,
-              sink: AuditSink | None = None) -> dict:
+def log_event(
+    ctx: TenantContext,
+    action: str,
+    resource: str = "",
+    detail: dict | None = None,
+    sink: AuditSink | None = None,
+) -> dict:
     s = get_settings()
     body = {
         "ts": datetime.now(UTC).isoformat(),
@@ -181,8 +191,9 @@ def verify_postgres(ctx: TenantContext) -> bool:
     return verify_events(PostgresSink(ctx).read_events())
 
 
-def export_audit_bundle(ctx: TenantContext, out_path: Path, jsonl_path: Path | None = None,
-                        use_postgres: bool = False) -> dict:
+def export_audit_bundle(
+    ctx: TenantContext, out_path: Path, jsonl_path: Path | None = None, use_postgres: bool = False
+) -> dict:
     """Export tamper-checked audit trail + local configuration provenance for client/regulator audits."""
     s = get_settings()
     if use_postgres:

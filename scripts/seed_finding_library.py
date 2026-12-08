@@ -1,4 +1,5 @@
 """Create a new finding-library YAML skeleton:  python scripts/seed_finding_library.py xss 'Cross-Site Scripting' CWE-79"""
+
 import sys
 from pathlib import Path
 
@@ -8,7 +9,8 @@ slug, title, *cwes = sys.argv[1:]
 path = Path(__file__).resolve().parents[1] / "data" / "finding_library" / f"{slug}.yaml"
 if path.exists():
     sys.exit(f"{path} exists")
-path.write_text(f'''id: LIB-{slug.upper()}-001
+path.write_text(
+    f'''id: LIB-{slug.upper()}-001
 title: {title}
 cwe: {cwes}
 match_titles: ["{title.lower()}"]
@@ -20,5 +22,7 @@ business_impact: >-
 remediation: >-
   TODO (get this reviewed by a senior consultant before use)
 references: []
-''')
+''',
+    encoding="utf-8",
+)
 print("created", path)

@@ -1,4 +1,5 @@
 """Central settings. Everything comes from environment variables / .env (prefix AAI_)."""
+
 from __future__ import annotations
 
 import json
@@ -16,6 +17,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ROOT / ".env", env_prefix="AAI_", extra="ignore")
 
     offline: bool = True
+    allow_lan_llm: bool = True
     database_url: str = "postgresql://aai_app:change_me_app@127.0.0.1:5432/aai"
     admin_database_url: str = "postgresql://aai_admin:change_me_admin@127.0.0.1:5432/aai"
     qdrant_url: str = "http://127.0.0.1:6333"
@@ -34,6 +36,7 @@ class Settings(BaseSettings):
     configs_dir: Path = ROOT / "configs"
     templates_dir: Path = ROOT / "templates"
     audit_jsonl: Path = ROOT / "data" / "outputs" / "audit.jsonl"
+    llm_telemetry_jsonl: Path = ROOT / "data" / "outputs" / "llm_telemetry.jsonl"
     fastembed_cache_dir: Path | None = None
 
     @property
@@ -44,8 +47,17 @@ class Settings(BaseSettings):
         return self.fastembed_cache_dir or (self.data_dir / "models" / "fastembed")
 
     def token_map(self) -> dict[str, str]:
+        out: dict[str, str] = {}
+        for tok, val in self.token_entries().items():
+            cid = val.get("client_id") if isinstance(val, dict) else val
+            if isinstance(cid, str) and cid:
+                out[tok] = cid
+        return out
+
+    def token_entries(self) -> dict[str, str | dict]:
         try:
-            return json.loads(self.dev_tokens)
+            data = json.loads(self.dev_tokens)
+            return data if isinstance(data, dict) else {}
         except json.JSONDecodeError:
             return {}
 

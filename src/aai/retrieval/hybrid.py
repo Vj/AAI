@@ -1,4 +1,5 @@
 """Convenience: hybrid search then rerank. Keep retrieval for *context*; policy comes from YAML rules, not similarity."""
+
 from __future__ import annotations
 
 from aai.core.tenancy import TenantContext

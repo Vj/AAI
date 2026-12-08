@@ -2,6 +2,7 @@
 Enrichment: RawFinding (+ library baseline) -> EnrichedFields.
 Pipeline: redact -> wrap untrusted -> LLM (schema-validated) -> restore tokens -> deterministic checks.
 """
+
 from __future__ import annotations
 
 import json
@@ -31,19 +32,28 @@ _TOOL_SEV = {
 def _evidence_block(raw: RawFinding, red: Redactor) -> str:
     parts = []
     for ev in raw.evidence:
-        parts.append("\n".join(x for x in [
-            f"# {red.redact(ev.caption)}",
-            f"REQUEST:\n{red.redact(ev.request)}" if ev.request else "",
-            f"RESPONSE:\n{red.redact(ev.response)}" if ev.response else "",
-            f"OUTPUT:\n{red.redact(ev.output)}" if ev.output else "",
-        ] if x))
+        parts.append(
+            "\n".join(
+                x
+                for x in [
+                    f"# {red.redact(ev.caption)}",
+                    f"REQUEST:\n{red.redact(ev.request)}" if ev.request else "",
+                    f"RESPONSE:\n{red.redact(ev.response)}" if ev.response else "",
+                    f"OUTPUT:\n{red.redact(ev.output)}" if ev.output else "",
+                ]
+                if x
+            )
+        )
     return "\n\n".join(parts) or "(no evidence captured)"
 
 
-def build_prompt(raw: RawFinding, lib: LibraryEntry | None, red: Redactor,
-                 chunks: list[dict] | None = None) -> str:
-    assets = "\n".join(f"- {red.redact(a.identifier)} ({a.asset_type.value}) {red.redact(a.detail or '')}"
-                       for a in raw.assets[:25])
+def build_prompt(
+    raw: RawFinding, lib: LibraryEntry | None, red: Redactor, chunks: list[dict] | None = None
+) -> str:
+    assets = "\n".join(
+        f"- {red.redact(a.identifier)} ({a.asset_type.value}) {red.redact(a.detail or '')}"
+        for a in raw.assets[:25]
+    )
     baseline = "NONE (write from scratch, set confidence to low unless evidence is strong)"
     if lib:
         baseline = json.dumps(lib.model_dump(exclude={"references", "match_titles"}), indent=1)
@@ -79,8 +89,12 @@ def enrich_finding(
     red = Redactor(extra_terms=extra_terms or [])
     notes: list[str] = []
 
-    inj = injection_flags(" ".join([raw.description_raw or ""] + [
-        (e.request or "") + (e.response or "") + (e.output or "") for e in raw.evidence]))
+    inj = injection_flags(
+        " ".join(
+            [raw.description_raw or ""]
+            + [(e.request or "") + (e.response or "") + (e.output or "") for e in raw.evidence]
+        )
+    )
     if inj:
         notes.append(f"possible prompt-injection text in scan data: {inj}")
 
@@ -110,7 +124,9 @@ def enrich_finding(
 
     # deterministic guards
     allowed_cves = {c.upper() for c in (raw.cve or [])}
-    invented = {c.upper() for c in _CVE.findall(" ".join([out.description, out.business_impact, out.remediation]))} - allowed_cves
+    invented = {
+        c.upper() for c in _CVE.findall(" ".join([out.description, out.business_impact, out.remediation]))
+    } - allowed_cves
     if invented:
         notes.append(f"model mentioned CVE IDs not in scan data: {sorted(invented)}")
     if not is_valid_vector(out.cvss_vector):

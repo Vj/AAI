@@ -2,6 +2,7 @@
 Postgres access with tenant scoping. ALWAYS use tenant_conn(); it sets app.client_id
 so row-level security filters every query. Without it, RLS returns zero rows (fails closed).
 """
+
 from __future__ import annotations
 
 from collections.abc import Iterator

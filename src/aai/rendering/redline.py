@@ -5,18 +5,27 @@ replace_in_paragraph() rewrites one occurrence of `old` as a tracked deletion + 
 preserving the surrounding run formatting. Word shows it as an author-attributed revision you can accept/reject.
 Validate output with the docx skill's validate.py --author before shipping (see docs/runbook.md).
 """
+
 from __future__ import annotations
 
 import copy
 from datetime import UTC, datetime
 from itertools import count
+from pathlib import Path
 
+from docx import Document
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.text.paragraph import Paragraph
 
+from aai.schemas.contracts import ContractReviewReport
+
 _ids = count(9000)
 _XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
+
+
+class ContractReleaseBlocked(Exception):
+    pass
 
 
 def _run_text(r) -> str:
@@ -49,8 +58,9 @@ def _split_at(runs: list, pos: int) -> None:
         acc += n
 
 
-def replace_in_paragraph(paragraph: Paragraph, old: str, new: str, author: str = "AAI",
-                         date: datetime | None = None) -> bool:
+def replace_in_paragraph(
+    paragraph: Paragraph, old: str, new: str, author: str = "AAI", date: datetime | None = None
+) -> bool:
     """Tracked replace of the first occurrence of `old`. Returns False if not found."""
     p = paragraph._p
     runs = [r for r in p.findall(qn("w:r")) if _run_text(r)]
@@ -81,7 +91,7 @@ def replace_in_paragraph(paragraph: Paragraph, old: str, new: str, author: str =
     targets[0].addprevious(d)
     for r in targets:
         _set_run_text(r, _run_text(r), tag="w:delText")
-        d.append(r)                      # moves the run inside <w:del>
+        d.append(r)  # moves the run inside <w:del>
 
     if new:
         ins = OxmlElement("w:ins")
@@ -96,3 +106,70 @@ def replace_in_paragraph(paragraph: Paragraph, old: str, new: str, author: str =
         ins.append(nr)
         d.addnext(ins)
     return True
+
+
+def _insert_tracked_paragraph(doc: Document, label: str, text: str, author: str, stamp: str) -> Paragraph:
+    para = doc.add_paragraph()
+    para.add_run(label)
+    ins = OxmlElement("w:ins")
+    ins.set(qn("w:id"), str(next(_ids)))
+    ins.set(qn("w:author"), author)
+    ins.set(qn("w:date"), stamp)
+    nr = OxmlElement("w:r")
+    _set_run_text(nr, text)
+    ins.append(nr)
+    para._p.append(ins)
+    return para
+
+
+def apply_redlines(
+    docx_path: str | Path,
+    report: ContractReviewReport,
+    out_path: str | Path,
+    author: str = "AAI",
+    allow_unverified: bool = False,
+    date: datetime | None = None,
+) -> Path:
+    """Apply tracked changes and review comments for each Deviation into a redlined .docx."""
+    blockers = report.release_blockers(allow_unverified=allow_unverified)
+    if blockers:
+        raise ContractReleaseBlocked("Contract redline blocked:\n  - " + "\n  - ".join(blockers))
+
+    doc = Document(str(docx_path))
+    stamp_dt = date or datetime.now(UTC)
+    stamp = stamp_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    for dev in report.deviations:
+        comment_body = f"[{dev.risk.value.upper()}] {dev.rule_ref}\n{dev.finding}"
+        if dev.suggested_replace_target and dev.fallback_text:
+            for para in doc.paragraphs:
+                if (
+                    dev.clause.text
+                    and dev.clause.text in para.text
+                    and dev.suggested_replace_target in para.text
+                ):
+                    if para.runs:
+                        doc.add_comment(para.runs, text=comment_body, author=author)
+                    replace_in_paragraph(
+                        para,
+                        dev.suggested_replace_target,
+                        dev.fallback_text,
+                        author=author,
+                        date=stamp_dt,
+                    )
+                    break
+        elif not dev.clause.text and dev.fallback_text:
+            added = _insert_tracked_paragraph(
+                doc,
+                f"[Proposed {dev.clause.clause_type}]: ",
+                dev.fallback_text,
+                author=author,
+                stamp=stamp,
+            )
+            if added.runs:
+                doc.add_comment(added.runs, text=comment_body, author=author)
+
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    doc.save(str(out))
+    return out

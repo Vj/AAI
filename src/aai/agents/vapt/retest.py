@@ -1,4 +1,5 @@
 """Retest diffing: match new scan findings against a prior approved Report while preserving stable IDs."""
+
 from __future__ import annotations
 
 import re

@@ -1,4 +1,5 @@
 """Tenant context. Every data operation takes one; an empty client_id is a hard error."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass

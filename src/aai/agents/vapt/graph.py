@@ -6,6 +6,7 @@ VAPT LangGraph state machine:
 State holds plain JSON dicts (not model objects) so any checkpointer can serialise it.
 Resume the interrupt with:  Command(resume={"reviewer": "Name", "approved_ids": ["VAPT-001", ...]})
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -50,11 +51,11 @@ class Deps:
 
 
 class State(TypedDict, total=False):
-    raw: list[dict]          # RawFinding dicts (already deduped)
-    context: dict            # client, engagement, scope, limitations, redact_terms
-    enriched: list[dict]     # {raw, enriched, notes}
-    findings: list[dict]     # Finding dicts with ids (approval flags filled after review)
-    review: dict             # {"reviewer":..., "approved_ids":[...]}
+    raw: list[dict]  # RawFinding dicts (already deduped)
+    context: dict  # client, engagement, scope, limitations, redact_terms
+    enriched: list[dict]  # {raw, enriched, notes}
+    findings: list[dict]  # Finding dicts with ids (approval flags filled after review)
+    review: dict  # {"reviewer":..., "approved_ids":[...]}
     report: dict
 
 
@@ -69,9 +70,7 @@ def build_graph(deps: Deps, checkpointer=None):
     def enrich_node(state: State) -> dict:
         ctx = state["context"]
         do_scrub = (
-            deps.scrub_evidence
-            if deps.scrub_evidence is not None
-            else get_settings().scrub_evidence_secrets
+            deps.scrub_evidence if deps.scrub_evidence is not None else get_settings().scrub_evidence_secrets
         )
         out = []
         for rd in state["raw"]:
@@ -82,11 +81,13 @@ def build_graph(deps: Deps, checkpointer=None):
             fields, notes = enrich_finding(
                 raw, lib, deps.llm, extra_terms=ctx.get("redact_terms"), retriever=deps.retriever
             )
-            out.append({
-                "raw": raw.model_dump(mode="json"),
-                "enriched": fields.model_dump(mode="json"),
-                "notes": notes,
-            })
+            out.append(
+                {
+                    "raw": raw.model_dump(mode="json"),
+                    "enriched": fields.model_dump(mode="json"),
+                    "notes": notes,
+                }
+            )
         _audit("vapt.enrich", {"engagement": ctx["engagement"]["id"], "count": len(out)})
         return {"enriched": out}
 
@@ -112,13 +113,26 @@ def build_graph(deps: Deps, checkpointer=None):
         return {"findings": findings}
 
     def review_gate_node(state: State) -> dict:
-        summary = [{"id": f["id"], "title": f["title"], "severity": f["severity"],
-                    "needs_review": f["enriched"]["needs_human_review"], "notes": f["_notes"]}
-                   for f in state["findings"]]
+        summary = [
+            {
+                "id": f["id"],
+                "title": f["title"],
+                "severity": f["severity"],
+                "needs_review": f["enriched"]["needs_human_review"],
+                "notes": f["_notes"],
+            }
+            for f in state["findings"]
+        ]
         decision = interrupt({"action": "review_findings", "findings": summary})
         approved = set(decision.get("approved_ids", []))
-        _audit("vapt.review", {"engagement": state["context"]["engagement"]["id"],
-                               "reviewer": decision.get("reviewer"), "approved": sorted(approved)})
+        _audit(
+            "vapt.review",
+            {
+                "engagement": state["context"]["engagement"]["id"],
+                "reviewer": decision.get("reviewer"),
+                "approved": sorted(approved),
+            },
+        )
         return {"review": decision}
 
     def assemble_node(state: State) -> dict:
@@ -127,12 +141,29 @@ def build_graph(deps: Deps, checkpointer=None):
         approved = set(state["review"].get("approved_ids", []))
         findings = []
         for fd in state["findings"]:
-            fd = {k: v for k, v in fd.items() if k not in ("cvss", "severity", "severity_color", "title",
-                  "affected_assets", "evidence", "cwe_str", "cve_str", "owasp", "_notes")}
+            fd = {
+                k: v
+                for k, v in fd.items()
+                if k
+                not in (
+                    "cvss",
+                    "severity",
+                    "severity_color",
+                    "title",
+                    "affected_assets",
+                    "evidence",
+                    "cwe_str",
+                    "cve_str",
+                    "owasp",
+                    "_notes",
+                )
+            }
             f = Finding.model_validate(fd)
             f.reviewer_approved = f.id in approved
             if f.reviewer_approved:
-                f.enriched.needs_human_review = False   # a person has now reviewed the flagged items (logged in audit)
+                f.enriched.needs_human_review = (
+                    False  # a person has now reviewed the flagged items (logged in audit)
+                )
             findings.append(f)
         eng = Engagement.model_validate({**c["engagement"], "reviewer_name": state["review"].get("reviewer")})
         base = Report(
@@ -175,4 +206,5 @@ def postgres_checkpointer():
     from langgraph.checkpoint.postgres import PostgresSaver
 
     from aai.core.config import get_settings
+
     return PostgresSaver.from_conn_string(get_settings().admin_database_url)

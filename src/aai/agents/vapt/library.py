@@ -1,4 +1,5 @@
 """Vetted finding library: YAML write-ups matched by CWE first, then title keywords."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -15,7 +16,9 @@ class LibraryEntry(BaseModel):
     title: str
     cwe: list[str] = []
     # accepts either `match_titles` or the older `keywords` key in YAML
-    match_titles: list[str] = Field(default_factory=list, validation_alias=AliasChoices("match_titles", "keywords"))
+    match_titles: list[str] = Field(
+        default_factory=list, validation_alias=AliasChoices("match_titles", "keywords")
+    )
     owasp: str | None = None
     default_cvss_vector: str
     description: str

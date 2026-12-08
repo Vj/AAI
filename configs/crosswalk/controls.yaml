@@ -1,8 +1,98 @@
-# Control crosswalk: one evidence item -> many frameworks. Populate from your own reviewed mappings.
-# Schema (add entries under `controls`):
-#   - id: internal control id
-#     title: ...
-#     mappings: {iso27001_2022: ["A.x.y"], soc2: ["CCx.y"], dpdp: ["..."], cert_in: ["..."]}
-#     verified_on: YYYY-MM-DD
-version: "0.0-empty"
-controls: []
+# Control crosswalk: one evidence item -> many frameworks.
+version: "2026-09-01"
+controls:
+  - id: CTRL-AC-01
+    title: Identity, Least Privilege & Multi-Factor Authentication
+    category: Access Control
+    cwe_hints: ["CWE-287", "CWE-284", "CWE-862", "CWE-639"]
+    cloud_tags: ["iam", "mfa", "root-account", "privilege"]
+    mappings:
+      iso27001_2022: ["A.5.15", "A.5.18", "A.8.5"]
+      soc2: ["CC6.1", "CC6.2", "CC6.3"]
+      dpdp: ["Sec.8(5)-ReasonableSecurity"]
+      cert_in: ["Dir-2022-Logs-Auth"]
+    verified_on: "2026-09-01"
+
+  - id: CTRL-LOG-01
+    title: Centralised Security Logging, NTP Sync & 180-Day Retention
+    category: Logging & Monitoring
+    cwe_hints: ["CWE-778"]
+    cloud_tags: ["cloudtrail", "logging", "audit-log", "ntp", "retention"]
+    mappings:
+      iso27001_2022: ["A.8.15", "A.8.17"]
+      soc2: ["CC7.2", "CC7.3"]
+      dpdp: ["Sec.8(5)-AuditLogs"]
+      cert_in: ["Dir-2022-Point1-NTP", "Dir-2022-Point4-180dLogs"]
+    verified_on: "2026-09-01"
+
+  - id: CTRL-IR-01
+    title: Cyber Incident Response & 6-Hour CERT-In Reporting Readiness
+    category: Incident Management
+    cwe_hints: []
+    cloud_tags: ["incident", "guardduty", "alerting"]
+    mappings:
+      iso27001_2022: ["A.5.24", "A.5.26"]
+      soc2: ["CC7.4", "CC7.5"]
+      dpdp: ["Sec.8(6)-BreachIntimation"]
+      cert_in: ["Dir-2022-Point2-6hReporting"]
+    verified_on: "2026-09-01"
+
+  - id: CTRL-VM-01
+    title: Vulnerability Management, Patching & Periodic VAPT
+    category: Vulnerability Management
+    cwe_hints: ["CWE-89", "CWE-79", "CWE-918", "CWE-1104"]
+    cloud_tags: ["cve", "patch", "vulnerability", "ecr"]
+    mappings:
+      iso27001_2022: ["A.8.8"]
+      soc2: ["CC7.1"]
+      dpdp: ["Sec.8(5)-Safeguards"]
+      cert_in: ["Dir-2022-PeriodicAudit"]
+    verified_on: "2026-09-01"
+
+  - id: CTRL-CRY-01
+    title: Encryption in Transit & at Rest and Key Management
+    category: Cryptography
+    cwe_hints: ["CWE-319", "CWE-326", "CWE-327", "CWE-598", "CWE-798"]
+    cloud_tags: ["kms", "encryption", "tls", "ssl", "s3-encryption", "rds-encryption"]
+    mappings:
+      iso27001_2022: ["A.8.24"]
+      soc2: ["CC6.1", "CC6.7"]
+      dpdp: ["Sec.8(5)-Encryption"]
+      cert_in: ["Dir-2022-CryptoControls"]
+    verified_on: "2026-09-01"
+
+  - id: CTRL-NET-01
+    title: Network Segmentation & Public Exposure Hardening
+    category: Network & Cloud Security
+    cwe_hints: ["CWE-16", "CWE-693", "CWE-942"]
+    cloud_tags: ["security-group", "public-access", "s3-public", "rds-public", "vpc"]
+    mappings:
+      iso27001_2022: ["A.8.20", "A.8.22"]
+      soc2: ["CC6.6"]
+      dpdp: ["Sec.8(5)-AccessBoundary"]
+      cert_in: ["Dir-2022-PerimeterSecurity"]
+    verified_on: "2026-09-01"
+
+  - id: CTRL-SDLC-01
+    title: Secure Development, Input Validation & Code Scanning
+    category: Application Security
+    cwe_hints: ["CWE-78", "CWE-94", "CWE-502", "CWE-611"]
+    cloud_tags: ["sast", "iac", "secret-scan"]
+    mappings:
+      iso27001_2022: ["A.8.25", "A.8.28"]
+      soc2: ["CC8.1"]
+      dpdp: ["Sec.8(5)-AppSecurity"]
+      cert_in: ["Dir-2022-AppHardening"]
+    verified_on: "2026-09-01"
+
+  - id: CTRL-BCK-01
+    title: Backup Integrity, Testing & Disaster Recovery
+    category: Resilience
+    cwe_hints: []
+    cloud_tags: ["backup", "snapshot", "multi-az", "recovery"]
+    mappings:
+      iso27001_2022: ["A.8.13", "A.5.30"]
+      soc2: ["A1.2", "A1.3"]
+      dpdp: ["Sec.8(5)-Availability"]
+      cert_in: ["Dir-2022-RansomwareResilience"]
+    verified_on: "2026-09-01"

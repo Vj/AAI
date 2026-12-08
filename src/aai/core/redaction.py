@@ -6,6 +6,7 @@ Redaction + prompt-injection hygiene. Runs BEFORE any text reaches an LLM.
 - Secrets (passwords, tokens, keys): masked permanently. They never come back.
 - Untrusted text is wrapped in <untrusted_evidence> tags; injection phrases are flagged for humans.
 """
+
 from __future__ import annotations
 
 import re
@@ -22,11 +23,15 @@ _EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _SECRETS = [
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S),
     re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
-    re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|sk-(?:proj-|live-|test-)?[A-Za-z0-9]{20,})\b"),
+    re.compile(
+        r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|sk-(?:proj-|live-|test-)?[A-Za-z0-9]{20,})\b"
+    ),
     re.compile(r"([a-z][a-z0-9+.-]*://[^:\s/@]+:)([^@\s]+)(@)", re.I),
     re.compile(r"(?i)\b((?:set-)?cookie:\s*)([^\r\n]+)"),
     re.compile(r"(?i)\b(authorization:\s*(?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]{8,}"),
-    re.compile(r"(?i)\b(password|passwd|pwd|secret|api[_-]?key|token|session(?:id)?)(\s*[=:]\s*)[^\s&\"'<>]{4,}"),
+    re.compile(
+        r"(?i)\b(password|passwd|pwd|secret|api[_-]?key|token|session(?:id)?)(\s*[=:]\s*)[^\s&\"'<>]{4,}"
+    ),
     re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"),  # JWT
 ]
 _INJECTION = re.compile(
@@ -40,6 +45,7 @@ def scrub_secrets(text: str | None) -> str:
     if not text:
         return text or ""
     for pat in _SECRETS:
+
         def _mask(m: re.Match) -> str:
             g = m.groups()
             if len(g) == 3:
@@ -51,6 +57,7 @@ def scrub_secrets(text: str | None) -> str:
             if len(g) == 1:
                 return f"{g[0]}[SECRET_REDACTED]"
             return "[SECRET_REDACTED]"
+
         text = pat.sub(_mask, text)
     return text
 
@@ -60,11 +67,13 @@ def scrub_raw_evidence(raw):
     if not raw.evidence:
         return raw
     cleaned = [
-        ev.model_copy(update={
-            "request": scrub_secrets(ev.request) if ev.request else None,
-            "response": scrub_secrets(ev.response) if ev.response else None,
-            "output": scrub_secrets(ev.output) if ev.output else None,
-        })
+        ev.model_copy(
+            update={
+                "request": scrub_secrets(ev.request) if ev.request else None,
+                "response": scrub_secrets(ev.response) if ev.response else None,
+                "output": scrub_secrets(ev.output) if ev.output else None,
+            }
+        )
         for ev in raw.evidence
     ]
     return raw.model_copy(update={"evidence": cleaned})

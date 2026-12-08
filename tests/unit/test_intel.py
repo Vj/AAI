@@ -34,13 +34,17 @@ def test_import_bundle_and_offline_enrichment(monkeypatch, tmp_path):
     monkeypatch.setenv("AAI_DATA_DIR", str(tmp_path))
     _reset_caches()
     try:
-        kev_bytes = json.dumps({
-            "vulnerabilities": [{
-                "cveID": "CVE-2024-9999",
-                "knownRansomwareCampaignUse": "Known",
-                "dueDate": "2026-10-01",
-            }]
-        }).encode("utf-8")
+        kev_bytes = json.dumps(
+            {
+                "vulnerabilities": [
+                    {
+                        "cveID": "CVE-2024-9999",
+                        "knownRansomwareCampaignUse": "Known",
+                        "dueDate": "2026-10-01",
+                    }
+                ]
+            }
+        ).encode("utf-8")
         epss_bytes = b"#model_version:v2025.03.14\ncve,epss,percentile\nCVE-2024-9999,0.9412,0.999\n"
         manifest = (
             f"{hashlib.sha256(kev_bytes).hexdigest()}  kev.json\n"

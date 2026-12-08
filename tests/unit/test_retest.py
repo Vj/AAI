@@ -5,13 +5,21 @@ from aai.schemas.vapt import Asset, AssetType, FindingStatus, RawFinding, Report
 
 
 def test_diff_retest_detects_open_fixed_and_new(fixtures):
-    baseline = Report.model_validate(json.loads((fixtures / "sample_report.json").read_text(encoding="utf-8")))
+    baseline = Report.model_validate(
+        json.loads((fixtures / "sample_report.json").read_text(encoding="utf-8"))
+    )
     # Simulate retest: VAPT-001 still open on 1 of 2 endpoints -> PARTIAL; VAPT-002 absent -> candidate FIXED; plus 1 new finding
     new_scan = [
         RawFinding(
             source_tool=SourceTool.BURP,
             title="SQL Injection in /api/v2/search",
-            assets=[Asset(identifier="https://api.acme.example/v2/search", asset_type=AssetType.API, detail="param: q")],
+            assets=[
+                Asset(
+                    identifier="https://api.acme.example/v2/search",
+                    asset_type=AssetType.API,
+                    detail="param: q",
+                )
+            ],
             cwe=["CWE-89"],
         ),
         RawFinding(

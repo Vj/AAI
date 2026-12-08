@@ -1,0 +1,17 @@
+id: LIB-SSRF-001
+title: Server-Side Request Forgery (SSRF)
+cwe: ["CWE-918"]
+match_titles: ["ssrf", "server-side request forgery", "server side request forgery"]
+owasp: "A10:2021 Server-Side Request Forgery"
+default_cvss_vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:L/A:N"
+description: >-
+  The server fetches a remote resource using a URL or host supplied by the client without validating the
+  destination scheme, hostname, and resolved IP address.
+business_impact: >-
+  An attacker can probe internal services, reach cloud instance metadata endpoints, or pivot into internal
+  network segments that are not directly reachable from the internet.
+remediation: >-
+  Enforce a strict allowlist of permitted destinations and schemes, resolve hostnames and block private,
+  loopback, and link-local IP ranges before issuing outbound requests, and disable unnecessary HTTP redirects.
+references:
+  - {label: "OWASP SSRF Prevention Cheat Sheet", url: "https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"}

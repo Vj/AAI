@@ -1,4 +1,5 @@
 """Executive summary generated from COMPUTED statistics only, so it cannot contradict the report body."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -37,6 +38,9 @@ def build_summary(report: Report, llm: LLM) -> ExecutiveSummary:
     ]
     system = (Path(__file__).parent / "prompts" / "summary_system.md").read_text(encoding="utf-8")
     draft = llm.structured("reason", SummaryDraft, system, "\n".join(facts))
-    return ExecutiveSummary(overview=draft.overview, key_risks=draft.key_risks,
-                            overall_risk_rating=overall_rating(report),
-                            recommendation_themes=draft.recommendation_themes)
+    return ExecutiveSummary(
+        overview=draft.overview,
+        key_risks=draft.key_risks,
+        overall_risk_rating=overall_rating(report),
+        recommendation_themes=draft.recommendation_themes,
+    )

@@ -1,0 +1,17 @@
+id: LIB-IDOR-001
+title: Insecure Direct Object Reference (IDOR)
+cwe: ["CWE-639"]
+match_titles: ["idor", "insecure direct object reference", "broken object level authorization", "bola"]
+owasp: "A01:2021 Broken Access Control"
+default_cvss_vector: "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:N"
+description: >-
+  The application resolves user-supplied object identifiers without verifying that the authenticated
+  caller is authorised to access or modify the referenced resource.
+business_impact: >-
+  An authenticated attacker can enumerate or manipulate identifiers belonging to other tenants or users,
+  leading to unauthorised disclosure or tampering of sensitive records.
+remediation: >-
+  Enforce server-side object-level authorisation checks bound to the authenticated session or tenant on every
+  endpoint, and prefer opaque non-sequential identifiers where appropriate.
+references:
+  - {label: "OWASP IDOR Prevention Cheat Sheet", url: "https://cheatsheetseries.owasp.org/cheatsheets/Insecure_Direct_Object_Reference_Prevention_Cheat_Sheet.html"}

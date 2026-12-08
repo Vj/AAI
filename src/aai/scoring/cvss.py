@@ -1,4 +1,5 @@
 """Deterministic CVSS. The LLM proposes a vector string; this module owns the math."""
+
 from __future__ import annotations
 
 from aai.schemas.vapt import CVSSVector, Severity, severity_from_score

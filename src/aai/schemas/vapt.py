@@ -9,6 +9,7 @@ Design rules
    Score and severity are computed here, deterministically.
 3. `Report` is the single object passed to docxtpl. Templates never compute anything.
 """
+
 from __future__ import annotations
 
 from datetime import date
@@ -34,7 +35,7 @@ class Severity(StrEnum):
 
 class FindingStatus(StrEnum):
     OPEN = "Open"
-    FIXED = "Fixed"            # verified in retest
+    FIXED = "Fixed"  # verified in retest
     PARTIAL = "Partially Fixed"
     ACCEPTED = "Risk Accepted"
     NOT_RETESTED = "Not Retested"
@@ -58,6 +59,7 @@ class SourceTool(StrEnum):
     SARIF = "sarif"
     APK_STATIC = "apk_static"
     WEB_SCANNER = "web_scanner"
+    CLOUD_SCANNER = "cloud_scanner"
     MANUAL = "manual"
 
 
@@ -91,6 +93,7 @@ class ThreatIntel(BaseModel):
 
 class CVSSVector(BaseModel):
     """LLM proposes `vector`; everything else is computed."""
+
     vector: str = Field(description="e.g. CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H")
 
     @field_validator("vector")
@@ -132,8 +135,10 @@ def severity_from_score(score: float) -> Severity:
     return Severity.INFO
 
 
-SEVERITY_ORDER = {s: i for i, s in enumerate(
-    [Severity.CRITICAL, Severity.HIGH, Severity.MEDIUM, Severity.LOW, Severity.INFO])}
+SEVERITY_ORDER = {
+    s: i
+    for i, s in enumerate([Severity.CRITICAL, Severity.HIGH, Severity.MEDIUM, Severity.LOW, Severity.INFO])
+}
 
 SEVERITY_COLOR = {  # hex, no '#': cell shading; all dark enough for white text
     Severity.CRITICAL: "7B1E1E",
@@ -147,6 +152,7 @@ SEVERITY_COLOR = {  # hex, no '#': cell shading; all dark enough for white text
 # --------------------------------------------------------------------------- stage 1: adapter output
 class RawFinding(BaseModel):
     """What a tool adapter emits. Facts only, no narrative."""
+
     source_tool: SourceTool
     source_id: str | None = Field(None, description="Plugin ID / rule ID / Burp issue type")
     title: str
@@ -172,6 +178,7 @@ class RawFinding(BaseModel):
     def _cve_fmt(cls, v):
         if v:
             import re
+
             for c in v:
                 if not re.fullmatch(r"CVE-\d{4}-\d{4,}", c.upper()):
                     raise ValueError(f"Bad CVE id: {c}")
@@ -181,6 +188,7 @@ class RawFinding(BaseModel):
 # --------------------------------------------------------------------------- stage 2: LLM output
 class EnrichedFields(BaseModel):
     """The ONLY thing the LLM is allowed to author. Use as the structured-output schema."""
+
     description: str = Field(description="What the issue is, in the client's context")
     business_impact: str
     steps_to_reproduce: list[str] = Field(min_length=1)
@@ -189,9 +197,11 @@ class EnrichedFields(BaseModel):
     remediation_code_lang: str | None = None
     cvss_vector: str = Field(description="Proposed vector; scored by code, not by the model")
     finding_library_id: str | None = Field(
-        None, description="ID of the vetted write-up this was adapted from, if any")
+        None, description="ID of the vetted write-up this was adapted from, if any"
+    )
     source_chunk_ids: list[str] = Field(
-        default_factory=list, description="Qdrant chunk IDs used for grounding")
+        default_factory=list, description="Qdrant chunk IDs used for grounding"
+    )
     confidence: Literal["high", "medium", "low"] = "medium"
     needs_human_review: bool = False
 
@@ -199,6 +209,7 @@ class EnrichedFields(BaseModel):
 # --------------------------------------------------------------------------- stage 3: final finding
 class Finding(BaseModel):
     """Merged, validated, render-ready finding."""
+
     id: str = Field(description="Stable per-engagement ID, e.g. VAPT-001")
     raw: RawFinding
     enriched: EnrichedFields
@@ -266,7 +277,9 @@ class Engagement(BaseModel):
     id: str
     title: str = "Vulnerability Assessment & Penetration Testing Report"
     test_type: str = Field(description='e.g. "Web Application VAPT", "Network VAPT"')
-    methodology: list[str] = Field(default_factory=lambda: ["OWASP Top 10", "OWASP ASVS", "PTES", "CVSS v3.1"])
+    methodology: list[str] = Field(
+        default_factory=lambda: ["OWASP Top 10", "OWASP ASVS", "PTES", "CVSS v3.1"]
+    )
     start_date: date
     end_date: date
     report_date: date
@@ -286,6 +299,7 @@ class ScopeItem(BaseModel):
 
 class ExecutiveSummary(BaseModel):
     """Authored by LLM from computed stats ONLY (never from free text), so it cannot contradict the body."""
+
     overview: str
     key_risks: list[str]
     overall_risk_rating: Severity
@@ -325,8 +339,7 @@ class Report(BaseModel):
     def summary_rows(self) -> list[dict]:
         """One row per severity for the summary table (colors included)."""
         return [
-            {"severity": s.value, "count": self.counts[s.value], "color": SEVERITY_COLOR[s]}
-            for s in Severity
+            {"severity": s.value, "count": self.counts[s.value], "color": SEVERITY_COLOR[s]} for s in Severity
         ]
 
     @computed_field
@@ -348,6 +361,7 @@ class Report(BaseModel):
         """Deterministic gate: call before rendering a deliverable."""
         if enforce_four_eyes is None:
             from aai.core.config import get_settings
+
             enforce_four_eyes = get_settings().enforce_four_eyes
         problems = []
         for f in self.findings:

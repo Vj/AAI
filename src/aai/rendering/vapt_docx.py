@@ -1,4 +1,5 @@
 """Render a validated Report into templates/vapt_master.docx via docxtpl."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -40,8 +41,9 @@ def build_context(report: Report, tpl: DocxTemplate) -> dict:
     return _blank_none(ctx)
 
 
-def render_docx(report: Report, out_path: str | Path, force: bool = False,
-                template: Path | None = None) -> Path:
+def render_docx(
+    report: Report, out_path: str | Path, force: bool = False, template: Path | None = None
+) -> Path:
     blockers = report.release_blockers()
     if blockers and not force:
         raise ReleaseBlocked("Release blocked:\n  - " + "\n  - ".join(blockers))

@@ -1,4 +1,5 @@
 """Merge the same issue found on many endpoints into ONE finding with an asset list. Runs before any LLM call."""
+
 from __future__ import annotations
 
 from urllib.parse import urlsplit

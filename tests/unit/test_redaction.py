@@ -44,10 +44,12 @@ def test_scrub_raw_evidence_preserves_non_secret_context():
         source_tool=SourceTool.BURP,
         title="SQLi",
         assets=[Asset(identifier="https://api.acme.example/search")],
-        evidence=[Evidence(
-            caption="req",
-            request="GET /search?q=1'%20AND%20SLEEP(5)-- HTTP/1.1\nAuthorization: Bearer secret12345678",
-        )],
+        evidence=[
+            Evidence(
+                caption="req",
+                request="GET /search?q=1'%20AND%20SLEEP(5)-- HTTP/1.1\nAuthorization: Bearer secret12345678",
+            )
+        ],
     )
     cleaned = scrub_raw_evidence(raw)
     req = cleaned.evidence[0].request or ""

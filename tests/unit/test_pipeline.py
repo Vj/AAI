@@ -1,4 +1,5 @@
 """End to end with StubLLM: scan -> graph -> human gate -> Report -> docx."""
+
 import pytest
 from docx import Document
 from langgraph.types import Command
@@ -34,7 +35,7 @@ def _run(fixtures, engagement_ctx, tmp_path, approve=True, retriever=None):
 def test_full_pipeline(fixtures, engagement_ctx, tmp_path):
     payload, report = _run(fixtures, engagement_ctx, tmp_path)
     assert [f["id"] for f in payload["findings"]] == ["VAPT-001", "VAPT-002"]
-    assert payload["findings"][0]["severity"] == "Critical"        # score computed by code, not model
+    assert payload["findings"][0]["severity"] == "Critical"  # score computed by code, not model
     assert report.executive_summary.overall_risk_rating.value == "Critical"
     assert report.release_blockers() == []
     assert report.provenance["offline_mode"] is True

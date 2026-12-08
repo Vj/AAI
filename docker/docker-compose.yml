@@ -1,4 +1,4 @@
-# Ollama runs on the host (WSL/Linux) so it can use the GPU directly.
+# Ollama runs on the host (Windows / macOS Metal / WSL / Linux) so it can use the GPU directly.
 # Everything here binds to 127.0.0.1 only. Nothing is exposed to the network.
 name: aai
 services:

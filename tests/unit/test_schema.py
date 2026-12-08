@@ -22,15 +22,15 @@ def test_bad_vector_rejected():
 
 
 def test_report_sorted_and_counts():
-    data = json.loads((FIX / "sample_report.json").read_text())
+    data = json.loads((FIX / "sample_report.json").read_text(encoding="utf-8"))
     data["findings"].reverse()
     r = Report.model_validate(data)
-    assert [f.id for f in r.findings] == ["VAPT-001", "VAPT-002"]   # Critical before Medium
+    assert [f.id for f in r.findings] == ["VAPT-001", "VAPT-002"]  # Critical before Medium
     assert r.counts["Critical"] == 1 and r.counts["Medium"] == 1 and r.counts["Total"] == 2
 
 
 def test_release_gate_blocks_unapproved():
-    data = json.loads((FIX / "sample_report.json").read_text())
+    data = json.loads((FIX / "sample_report.json").read_text(encoding="utf-8"))
     data["findings"][0]["reviewer_approved"] = False
     r = Report.model_validate(data)
     assert any("not approved" in b for b in r.release_blockers())

@@ -14,7 +14,7 @@ def test_burp_parse(fixtures):
     sqli = found[0]
     assert sqli.title == "SQL injection" and sqli.cwe == ["CWE-89"]
     assert sqli.owasp == "A03:2021 Injection"
-    assert "SLEEP(5)" in sqli.evidence[0].request          # base64 decoded
+    assert "SLEEP(5)" in sqli.evidence[0].request  # base64 decoded
 
 
 def test_dedupe_merges_assets(fixtures):
