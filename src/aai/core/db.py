@@ -4,8 +4,8 @@ so row-level security filters every query. Without it, RLS returns zero rows (fa
 """
 from __future__ import annotations
 
+from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Iterator
 
 import psycopg
 

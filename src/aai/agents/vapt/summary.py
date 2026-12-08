@@ -24,15 +24,18 @@ def overall_rating(report: Report) -> Severity:
 
 
 def build_summary(report: Report, llm: LLM) -> ExecutiveSummary:
+    kev_findings = [f.id for f in report.findings if any(i.in_kev for i in f.intel)]
     facts = [
         f"Client: {report.client.name}",
         f"Test type: {report.engagement.test_type}",
+        f"Retest engagement: {report.engagement.is_retest}",
         f"Counts: {report.counts}",
         f"OWASP categories: {report.owasp_breakdown}",
-        "Findings (severity | title):",
-        *[f"- {f.severity} | {f.title}" for f in report.findings],
+        f"CISA KEV actively exploited findings: {kev_findings or 'None'}",
+        "Findings (id | severity | status | title):",
+        *[f"- {f.id} | {f.severity} | {f.status.value} | {f.title}" for f in report.findings],
     ]
-    system = (Path(__file__).parent / "prompts" / "summary_system.md").read_text()
+    system = (Path(__file__).parent / "prompts" / "summary_system.md").read_text(encoding="utf-8")
     draft = llm.structured("reason", SummaryDraft, system, "\n".join(facts))
     return ExecutiveSummary(overview=draft.overview, key_risks=draft.key_risks,
                             overall_risk_rating=overall_rating(report),

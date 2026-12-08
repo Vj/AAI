@@ -1,12 +1,12 @@
 """Contract review schemas (Phase 2): Clause -> PlaybookCheck -> Deviation -> Redline."""
 from __future__ import annotations
 
-from enum import Enum
+from enum import StrEnum
 
 from pydantic import BaseModel
 
 
-class ClauseRisk(str, Enum):
+class ClauseRisk(StrEnum):
     CRITICAL = "critical"
     HIGH = "high"
     MEDIUM = "medium"

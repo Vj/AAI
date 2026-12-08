@@ -31,9 +31,12 @@ class FindingLibrary:
         self.entries = entries
 
     @classmethod
-    def load(cls, directory: Path | None = None) -> "FindingLibrary":
+    def load(cls, directory: Path | None = None) -> FindingLibrary:
         d = directory or (get_settings().data_dir / "finding_library")
-        entries = [LibraryEntry.model_validate(yaml.safe_load(p.read_text())) for p in sorted(d.glob("*.yaml"))]
+        entries = [
+            LibraryEntry.model_validate(yaml.safe_load(p.read_text(encoding="utf-8")))
+            for p in sorted(d.glob("*.yaml"))
+        ]
         return cls(entries)
 
     def get(self, entry_id: str) -> LibraryEntry | None:
@@ -46,6 +49,6 @@ class FindingLibrary:
                 return e
         title = raw.title.lower()
         for e in self.entries:
-            if any(k in title for k in e.match_titles):
+            if any(k.lower() in title for k in e.match_titles):
                 return e
         return None

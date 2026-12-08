@@ -14,7 +14,7 @@ class TenantContext:
     actor: str = "system"
     role: str = "consultant"  # consultant | reviewer | admin
 
-    def require(self) -> "TenantContext":
+    def require(self) -> TenantContext:
         if not self.client_id or not self.client_id.strip():
             raise TenantError("client_id is required for every data operation")
         return self

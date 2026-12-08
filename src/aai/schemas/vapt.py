@@ -12,8 +12,8 @@ Design rules
 from __future__ import annotations
 
 from datetime import date
-from enum import Enum
-from typing import Literal, Optional
+from enum import StrEnum
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
 
@@ -24,7 +24,7 @@ except ImportError:  # keeps schema importable without the lib; scoring then fai
 
 
 # --------------------------------------------------------------------------- enums
-class Severity(str, Enum):
+class Severity(StrEnum):
     CRITICAL = "Critical"
     HIGH = "High"
     MEDIUM = "Medium"
@@ -32,7 +32,7 @@ class Severity(str, Enum):
     INFO = "Informational"
 
 
-class FindingStatus(str, Enum):
+class FindingStatus(StrEnum):
     OPEN = "Open"
     FIXED = "Fixed"            # verified in retest
     PARTIAL = "Partially Fixed"
@@ -40,7 +40,7 @@ class FindingStatus(str, Enum):
     NOT_RETESTED = "Not Retested"
 
 
-class AssetType(str, Enum):
+class AssetType(StrEnum):
     WEB = "web"
     API = "api"
     MOBILE = "mobile"
@@ -50,7 +50,7 @@ class AssetType(str, Enum):
     OTHER = "other"
 
 
-class SourceTool(str, Enum):
+class SourceTool(StrEnum):
     BURP = "burp"
     NESSUS = "nessus"
     ZAP = "zap"
@@ -65,20 +65,28 @@ class SourceTool(str, Enum):
 class Asset(BaseModel):
     identifier: str = Field(description="URL, IP, hostname, package name, or component")
     asset_type: AssetType = AssetType.OTHER
-    detail: Optional[str] = Field(None, description="Parameter, port, endpoint, or file path")
+    detail: str | None = Field(None, description="Parameter, port, endpoint, or file path")
 
 
 class Evidence(BaseModel):
     caption: str
-    request: Optional[str] = None
-    response: Optional[str] = None
-    output: Optional[str] = Field(None, description="Tool output / console log / code snippet")
-    screenshot_path: Optional[str] = Field(None, description="Local path; rendered via InlineImage")
+    request: str | None = None
+    response: str | None = None
+    output: str | None = Field(None, description="Tool output / console log / code snippet")
+    screenshot_path: str | None = Field(None, description="Local path; rendered via InlineImage")
 
 
 class Reference(BaseModel):
     label: str
-    url: Optional[str] = None
+    url: str | None = None
+
+
+class ThreatIntel(BaseModel):
+    cve: str
+    in_kev: bool = False
+    epss: float | None = None
+    known_ransomware_use: str | None = None
+    kev_due_date: str | None = None
 
 
 class CVSSVector(BaseModel):
@@ -140,14 +148,14 @@ SEVERITY_COLOR = {  # hex, no '#': cell shading; all dark enough for white text
 class RawFinding(BaseModel):
     """What a tool adapter emits. Facts only, no narrative."""
     source_tool: SourceTool
-    source_id: Optional[str] = Field(None, description="Plugin ID / rule ID / Burp issue type")
+    source_id: str | None = Field(None, description="Plugin ID / rule ID / Burp issue type")
     title: str
     assets: list[Asset] = Field(min_length=1)
-    cwe: Optional[list[str]] = Field(None, description='e.g. ["CWE-89"]')
-    cve: Optional[list[str]] = None
-    owasp: Optional[str] = Field(None, description='e.g. "A03:2021 Injection"')
-    tool_severity: Optional[str] = Field(None, description="Severity as reported by tool, kept for audit")
-    description_raw: Optional[str] = None
+    cwe: list[str] | None = Field(None, description='e.g. ["CWE-89"]')
+    cve: list[str] | None = None
+    owasp: str | None = Field(None, description='e.g. "A03:2021 Injection"')
+    tool_severity: str | None = Field(None, description="Severity as reported by tool, kept for audit")
+    description_raw: str | None = None
     evidence: list[Evidence] = []
 
     @field_validator("cwe")
@@ -177,10 +185,10 @@ class EnrichedFields(BaseModel):
     business_impact: str
     steps_to_reproduce: list[str] = Field(min_length=1)
     remediation: str
-    remediation_code: Optional[str] = Field(None, description="Fix snippet, if applicable")
-    remediation_code_lang: Optional[str] = None
+    remediation_code: str | None = Field(None, description="Fix snippet, if applicable")
+    remediation_code_lang: str | None = None
     cvss_vector: str = Field(description="Proposed vector; scored by code, not by the model")
-    finding_library_id: Optional[str] = Field(
+    finding_library_id: str | None = Field(
         None, description="ID of the vetted write-up this was adapted from, if any")
     source_chunk_ids: list[str] = Field(
         default_factory=list, description="Qdrant chunk IDs used for grounding")
@@ -195,8 +203,9 @@ class Finding(BaseModel):
     raw: RawFinding
     enriched: EnrichedFields
     status: FindingStatus = FindingStatus.OPEN
-    retest_notes: Optional[str] = None
-    previous_finding_id: Optional[str] = Field(None, description="Link to prior engagement for retest tracking")
+    retest_notes: str | None = None
+    previous_finding_id: str | None = Field(None, description="Link to prior engagement for retest tracking")
+    intel: list[ThreatIntel] = Field(default_factory=list)
     reviewer_approved: bool = False
 
     @computed_field
@@ -249,8 +258,8 @@ class Finding(BaseModel):
 # --------------------------------------------------------------------------- report-level
 class Client(BaseModel):
     name: str
-    contact_name: Optional[str] = None
-    contact_email: Optional[str] = None
+    contact_name: str | None = None
+    contact_email: str | None = None
 
 
 class Engagement(BaseModel):
@@ -265,13 +274,13 @@ class Engagement(BaseModel):
     classification: str = "Confidential"
     is_retest: bool = False
     tester_names: list[str] = []
-    reviewer_name: Optional[str] = None
+    reviewer_name: str | None = None
 
 
 class ScopeItem(BaseModel):
     target: str
     asset_type: AssetType = AssetType.OTHER
-    notes: Optional[str] = None
+    notes: str | None = None
     in_scope: bool = True
 
 
@@ -288,9 +297,10 @@ class Report(BaseModel):
     engagement: Engagement
     scope: list[ScopeItem]
     findings: list[Finding]
-    executive_summary: Optional[ExecutiveSummary] = None
+    executive_summary: ExecutiveSummary | None = None
     limitations: list[str] = []
     appendix_references: list[Reference] = []
+    provenance: dict[str, Any] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _sort_and_check(self):
@@ -334,8 +344,11 @@ class Report(BaseModel):
             return self.executive_summary.overall_risk_rating.value
         return self.findings[0].severity if self.findings else Severity.INFO.value
 
-    def release_blockers(self) -> list[str]:
+    def release_blockers(self, enforce_four_eyes: bool | None = None) -> list[str]:
         """Deterministic gate: call before rendering a deliverable."""
+        if enforce_four_eyes is None:
+            from aai.core.config import get_settings
+            enforce_four_eyes = get_settings().enforce_four_eyes
         problems = []
         for f in self.findings:
             if not f.reviewer_approved:
@@ -344,6 +357,10 @@ class Report(BaseModel):
                 problems.append(f"{f.id}: flagged needs_human_review")
             if f.severity in ("Critical", "High") and not f.raw.evidence:
                 problems.append(f"{f.id}: {f.severity} finding has no evidence")
+        if enforce_four_eyes and self.engagement.reviewer_name and self.engagement.tester_names:
+            testers = {t.strip().lower() for t in self.engagement.tester_names if t.strip()}
+            if self.engagement.reviewer_name.strip().lower() in testers:
+                problems.append("Separation of duties: reviewer cannot also be a tester")
         if not self.executive_summary:
             problems.append("Executive summary missing")
         return problems

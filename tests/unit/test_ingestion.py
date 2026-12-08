@@ -1,6 +1,8 @@
 import pytest
+from defusedxml.common import DefusedXmlException
+from pydantic import ValidationError
 
-from aai.ingestion.dedupe import dedupe
+from aai.ingestion.dedupe import correlate_cross_tool, dedupe
 from aai.ingestion.parsers.burp import parse_burp
 from aai.ingestion.router import ingest
 from aai.schemas.vapt import RawFinding
@@ -23,7 +25,7 @@ def test_dedupe_merges_assets(fixtures):
 
 
 def test_xxe_blocked(fixtures):
-    with pytest.raises(Exception):   # defusedxml raises EntitiesForbidden
+    with pytest.raises(DefusedXmlException):
         parse_burp(fixtures / "burp_xxe.xml")
 
 
@@ -40,5 +42,26 @@ def test_router_rejects_unknown(tmp_path):
 
 
 def test_cwe_validation():
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         RawFinding(source_tool="manual", title="t", assets=[{"identifier": "a"}], cwe=["89"])
+
+
+def test_cross_tool_correlation():
+    burp = RawFinding(
+        source_tool="burp",
+        title="SQL injection",
+        assets=[{"identifier": "https://api.acme.example/v2/search", "asset_type": "api", "detail": "q"}],
+        cwe=["CWE-89"],
+        description_raw="Burp detected SQLi",
+    )
+    zap = RawFinding(
+        source_tool="zap",
+        title="SQL Injection - MySQL",
+        assets=[{"identifier": "https://api.acme.example/v2/orders", "asset_type": "api", "detail": "sort"}],
+        cwe=["CWE-89"],
+        description_raw="ZAP detected SQLi",
+    )
+    merged = correlate_cross_tool([burp, zap])
+    assert len(merged) == 1
+    assert len(merged[0].assets) == 2
+    assert "also detected by zap" in (merged[0].description_raw or "")

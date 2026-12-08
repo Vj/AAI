@@ -40,6 +40,7 @@ def test_tenant_cannot_see_other_tenant(admin):
 
 def test_missing_tenant_setting_returns_nothing(admin):
     import psycopg as pg
+
     from aai.core.config import get_settings
     with pg.connect(get_settings().database_url) as c:
         assert c.execute("SELECT count(*) FROM engagements").fetchone()[0] == 0   # fails closed

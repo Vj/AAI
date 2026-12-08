@@ -37,7 +37,15 @@ def test_release_gate_blocks_unapproved():
 
 
 def test_duplicate_ids_rejected():
-    data = json.loads((FIX / "sample_report.json").read_text())
+    data = json.loads((FIX / "sample_report.json").read_text(encoding="utf-8"))
     data["findings"][1]["id"] = data["findings"][0]["id"]
     with pytest.raises(ValidationError):
         Report.model_validate(data)
+
+
+def test_four_eyes_blocks_self_review():
+    data = json.loads((FIX / "sample_report.json").read_text(encoding="utf-8"))
+    data["engagement"]["reviewer_name"] = "tester a"
+    r = Report.model_validate(data)
+    assert any("Separation of duties" in b for b in r.release_blockers(enforce_four_eyes=True))
+    assert r.release_blockers(enforce_four_eyes=False) == []

@@ -8,8 +8,9 @@ Resume the interrupt with:  Command(resume={"reviewer": "Name", "approved_ids": 
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, TypedDict
+from typing import TypedDict
 
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
@@ -17,11 +18,24 @@ from langgraph.types import interrupt
 
 from aai.agents.vapt.enrich import enrich_finding
 from aai.agents.vapt.library import FindingLibrary
+from aai.agents.vapt.store import compute_governance_checksums, save_report
 from aai.agents.vapt.summary import build_summary
 from aai.core.audit import log_event
+from aai.core.config import get_settings
 from aai.core.llm import LLM
+from aai.core.redaction import scrub_raw_evidence
 from aai.core.tenancy import TenantContext
-from aai.schemas.vapt import (SEVERITY_ORDER, Client, Engagement, Finding, RawFinding, Report, ScopeItem)
+from aai.schemas.vapt import (
+    SEVERITY_ORDER,
+    Client,
+    Engagement,
+    Finding,
+    RawFinding,
+    Report,
+    ScopeItem,
+    ThreatIntel,
+)
+from aai.scoring.intel import lookup_cve_intel
 
 
 @dataclass
@@ -30,6 +44,9 @@ class Deps:
     library: FindingLibrary
     ctx: TenantContext
     audit: bool = True
+    retriever: Callable[[str], list[dict]] | None = None
+    scrub_evidence: bool | None = None
+    persist: bool = False
 
 
 class State(TypedDict, total=False):
@@ -51,20 +68,39 @@ def build_graph(deps: Deps, checkpointer=None):
 
     def enrich_node(state: State) -> dict:
         ctx = state["context"]
+        do_scrub = (
+            deps.scrub_evidence
+            if deps.scrub_evidence is not None
+            else get_settings().scrub_evidence_secrets
+        )
         out = []
         for rd in state["raw"]:
             raw = RawFinding.model_validate(rd)
+            if do_scrub:
+                raw = scrub_raw_evidence(raw)
             lib = deps.library.match(raw)
-            fields, notes = enrich_finding(raw, lib, deps.llm, extra_terms=ctx.get("redact_terms"))
-            out.append({"raw": rd, "enriched": fields.model_dump(mode="json"), "notes": notes})
+            fields, notes = enrich_finding(
+                raw, lib, deps.llm, extra_terms=ctx.get("redact_terms"), retriever=deps.retriever
+            )
+            out.append({
+                "raw": raw.model_dump(mode="json"),
+                "enriched": fields.model_dump(mode="json"),
+                "notes": notes,
+            })
         _audit("vapt.enrich", {"engagement": ctx["engagement"]["id"], "count": len(out)})
         return {"enriched": out}
 
     def assign_ids_node(state: State) -> dict:
         tmp = []
         for item in state["enriched"]:
-            f = Finding(id="TMP", raw=RawFinding.model_validate(item["raw"]),
-                        enriched=item["enriched"])  # type: ignore[arg-type]
+            raw = RawFinding.model_validate(item["raw"])
+            intel = [ThreatIntel.model_validate(x) for x in lookup_cve_intel(raw.cve)]
+            f = Finding(
+                id="TMP",
+                raw=raw,
+                enriched=item["enriched"],  # type: ignore[arg-type]
+                intel=intel,
+            )
             tmp.append((f, item["notes"]))
         tmp.sort(key=lambda t: (SEVERITY_ORDER[t[0].cvss.severity], -t[0].cvss.score, t[0].title))
         findings = []
@@ -87,6 +123,7 @@ def build_graph(deps: Deps, checkpointer=None):
 
     def assemble_node(state: State) -> dict:
         c = state["context"]
+        s = get_settings()
         approved = set(state["review"].get("approved_ids", []))
         findings = []
         for fd in state["findings"]:
@@ -98,10 +135,23 @@ def build_graph(deps: Deps, checkpointer=None):
                 f.enriched.needs_human_review = False   # a person has now reviewed the flagged items (logged in audit)
             findings.append(f)
         eng = Engagement.model_validate({**c["engagement"], "reviewer_name": state["review"].get("reviewer")})
-        base = Report(client=Client.model_validate(c["client"]), engagement=eng,
-                      scope=[ScopeItem.model_validate(s) for s in c.get("scope", [])],
-                      findings=findings, limitations=c.get("limitations", []))
+        base = Report(
+            client=Client.model_validate(c["client"]),
+            engagement=eng,
+            scope=[ScopeItem.model_validate(sc) for sc in c.get("scope", [])],
+            findings=findings,
+            limitations=c.get("limitations", []),
+            provenance={
+                "offline_mode": s.offline,
+                "scrub_evidence_secrets": s.scrub_evidence_secrets,
+                "enforce_four_eyes": s.enforce_four_eyes,
+                "reviewer": state["review"].get("reviewer"),
+                **compute_governance_checksums(),
+            },
+        )
         base.executive_summary = build_summary(base, deps.llm)
+        if deps.persist:
+            save_report(deps.ctx, base)
         _audit("vapt.assemble", {"engagement": eng.id, "findings": len(findings)})
         return {"report": base.model_dump(mode="json")}
 

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from defusedxml import ElementTree as ET
 
-from aai.ingestion.dedupe import dedupe
+from aai.ingestion.dedupe import correlate_cross_tool, dedupe
 from aai.ingestion.parsers.apk_tool import parse_apk_report
 from aai.ingestion.parsers.burp import parse_burp
 from aai.ingestion.parsers.nessus import parse_nessus
@@ -14,7 +14,6 @@ from aai.ingestion.parsers.nmap import parse_nmap
 from aai.ingestion.parsers.sarif import parse_sarif
 from aai.ingestion.parsers.zap import parse_zap
 from aai.schemas.vapt import RawFinding
-
 
 PARSERS = {
     "burp": parse_burp, "nessus": parse_nessus, "nmap": parse_nmap,
@@ -29,7 +28,7 @@ def detect(path: Path) -> str:
         for _, el in ET.iterparse(str(path), events=("start",)):
             return _ROOTS.get(el.tag, f"xml:{el.tag}")
     if suffix in (".json", ".sarif"):
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(data, dict):
             if "runs" in data:
                 return "sarif"
@@ -47,10 +46,14 @@ def parse_scan(tool: str, path: str | Path) -> list[RawFinding]:
     return PARSERS[tool](Path(path))
 
 
-def ingest(path: str | Path, do_dedupe: bool = True) -> list[RawFinding]:
+def ingest(path: str | Path, do_dedupe: bool = True, correlate: bool = False) -> list[RawFinding]:
     p = Path(path)
     kind = detect(p)
     if kind not in PARSERS:
         raise ValueError(f"Unsupported or unrecognised scan file: {p.name} (detected: {kind})")
     found = parse_scan(kind, p)
-    return dedupe(found) if do_dedupe else found
+    if do_dedupe:
+        found = dedupe(found)
+    if correlate:
+        found = correlate_cross_tool(found)
+    return found

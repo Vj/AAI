@@ -13,6 +13,6 @@ def fixtures() -> Path:
 
 @pytest.fixture
 def engagement_ctx() -> dict:
-    return json.loads((FIX / "engagement.json").read_text())
+    return json.loads((FIX / "engagement.json").read_text(encoding="utf-8"))
 
 FIXTURES = FIX   # kept for tests that import it

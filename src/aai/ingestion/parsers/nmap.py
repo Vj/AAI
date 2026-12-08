@@ -34,6 +34,6 @@ def parse_nmap(path: str | Path) -> list[RawFinding]:
             assets=[Asset(identifier=addr, asset_type=AssetType.NETWORK)],
             tool_severity="Informational",
             description_raw="Open TCP/UDP ports and detected services discovered by port scan.",
-            evidence=[Evidence(caption="Nmap open ports", output="\n".join(l.strip() for l in lines))],
+            evidence=[Evidence(caption="Nmap open ports", output="\n".join(line.strip() for line in lines))],
         ))
     return out

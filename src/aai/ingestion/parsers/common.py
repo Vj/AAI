@@ -5,30 +5,14 @@ import html
 import re
 from pathlib import Path
 
+from aai.ingestion.mappings import owasp_for
+
 MAX_SCAN_BYTES = 200 * 1024 * 1024   # refuse absurdly large uploads
 MAX_EVIDENCE_CHARS = 4000
 
-# Conservative CWE -> OWASP Top 10 (2021) map. Extend as needed; unknown CWEs stay unmapped.
-_OWASP = {
-    "A01:2021 Broken Access Control": {22, 284, 285, 352, 639, 862, 863},
-    "A02:2021 Cryptographic Failures": {259, 321, 327, 328, 798},
-    "A03:2021 Injection": {77, 78, 79, 89, 94, 917},
-    "A05:2021 Security Misconfiguration": {611},
-    "A07:2021 Identification and Authentication Failures": {287, 307, 384, 613},
-    "A10:2021 Server-Side Request Forgery": {918},
-}
-_CWE_TO_OWASP = {c: name for name, cwes in _OWASP.items() for c in cwes}
-
 
 def owasp_for_cwes(cwes: list[str] | None) -> str | None:
-    for c in cwes or []:
-        try:
-            hit = _CWE_TO_OWASP.get(int(c.upper().replace("CWE-", "")))
-        except ValueError:
-            continue
-        if hit:
-            return hit
-    return None
+    return owasp_for(cwes)
 
 
 def check_size(path: Path) -> None:

@@ -41,7 +41,7 @@ class LiteLLMClient:
 
         s = get_settings()
         self._client = OpenAI(base_url=s.llm_base_url, api_key=s.llm_api_key, timeout=s.llm_timeout_s)
-        cfg = yaml.safe_load((s.configs_dir / "models.yaml").read_text())
+        cfg = yaml.safe_load((s.configs_dir / "models.yaml").read_text(encoding="utf-8"))
         self._tiers = cfg["tiers"]
 
     def _tier(self, tier: str) -> dict:
@@ -66,7 +66,7 @@ class LiteLLMClient:
             f"matching this JSON Schema:\n{schema_json}"
         )
         prompt, last_err = user, ""
-        for attempt in range(retries + 1):
+        for _attempt in range(retries + 1):
             raw = self.chat(tier, sys_full, prompt)
             try:
                 return schema.model_validate_json(_extract_json(raw))

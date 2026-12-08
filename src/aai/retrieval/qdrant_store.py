@@ -4,6 +4,7 @@ Every read goes through qdrant_tenant_filter(); there is no unfiltered search me
 """
 from __future__ import annotations
 
+import os
 import uuid
 from dataclasses import dataclass, field
 
@@ -27,12 +28,17 @@ class Chunk:
 
 class TenantStore:
     def __init__(self, client=None):
+        s = get_settings()
+        if s.offline:
+            os.environ.setdefault("HF_HUB_OFFLINE", "1")
+            os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
         from fastembed import SparseTextEmbedding, TextEmbedding
         from qdrant_client import QdrantClient
 
-        self.q = client or QdrantClient(url=get_settings().qdrant_url)
-        self._dense = TextEmbedding(DENSE_MODEL)
-        self._sparse = SparseTextEmbedding("Qdrant/bm25")
+        cache_dir = str(s.effective_fastembed_cache())
+        self.q = client or QdrantClient(url=s.qdrant_url)
+        self._dense = TextEmbedding(DENSE_MODEL, cache_dir=cache_dir)
+        self._sparse = SparseTextEmbedding("Qdrant/bm25", cache_dir=cache_dir)
 
     def ensure_collection(self) -> None:
         from qdrant_client.http import models as m
